@@ -40,6 +40,7 @@
   const settingsBtn = $('settings-btn');
   const pluginsBtn = $('plugins-btn');
   const pluginsCount = $('plugins-count');
+  const downloadsBtn = $('downloads-btn');
   const libraryBtn = $('library-btn');
   const bookmarkBtn = $('bookmark-btn');
   const zoomBadge = $('zoom-badge');
@@ -82,6 +83,7 @@
     pluginsTotal: 0,
     pluginsOpen: false,
     libraryOpen: false,
+    downloadsOpen: false,
     bookmarked: false,
     theme: 'dark',
     light: false
@@ -339,7 +341,7 @@
     if (activeChanged && settingsOpen) {
       closeSettings(false);
     }
-    if ((state.pluginsOpen || state.libraryOpen) && settingsOpen) {
+    if ((state.pluginsOpen || state.libraryOpen || state.downloadsOpen) && settingsOpen) {
       closeSettings(false);
     }
     updateEngine();
@@ -413,6 +415,10 @@
     libraryBtn.classList.toggle('active', libraryOpen);
     libraryBtn.setAttribute('aria-pressed', libraryOpen ? 'true' : 'false');
 
+    const downloadsOpen = !!state.downloadsOpen;
+    downloadsBtn.classList.toggle('active', downloadsOpen);
+    downloadsBtn.setAttribute('aria-pressed', downloadsOpen ? 'true' : 'false');
+
     const zoom = typeof state.zoom === 'number' && isFinite(state.zoom) ? state.zoom : 1;
     const percent = Math.round(zoom * 100);
     zoomBadge.hidden = Math.abs(zoom - 1) < 0.005;
@@ -468,6 +474,9 @@
     }
     if (state.libraryOpen) {
       send({ cmd: 'close_library' });
+    }
+    if (state.downloadsOpen) {
+      send({ cmd: 'downloads_close' });
     }
     settingsOpen = true;
     settingsBar.hidden = false;
@@ -556,6 +565,12 @@
       closeSettings(false);
     }
     send({ cmd: state.libraryOpen ? 'close_library' : 'open_library' });
+  });
+  downloadsBtn.addEventListener('click', () => {
+    if (settingsOpen) {
+      closeSettings(false);
+    }
+    send({ cmd: state.downloadsOpen ? 'downloads_close' : 'downloads_open' });
   });
   bookmarkBtn.addEventListener('mousedown', (e) => e.preventDefault());
   bookmarkBtn.addEventListener('click', () => {

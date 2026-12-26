@@ -547,7 +547,8 @@ body.loading #progress::after {
   transform: scale(0.94);
 }
 
-.plugins-btn {
+.plugins-btn,
+.downloads-btn {
   position: relative;
 }
 
@@ -556,7 +557,8 @@ body.loading #progress::after {
 }
 
 .library-btn.active,
-.plugins-btn.active {
+.plugins-btn.active,
+.downloads-btn.active {
   background: var(--accent-soft);
   color: var(--yellow);
 }

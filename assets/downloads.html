@@ -1,0 +1,831 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Загрузки — RustBrowser</title>
+<script>if (window.__rbTheme === 'light') document.documentElement.dataset.theme = 'light';</script>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #14171d;
+    --panel: #1c212b;
+    --panel-top: rgba(31, 37, 48, 0.94);
+    --panel-bottom: rgba(26, 31, 41, 0.94);
+    --panel-hover: #222936;
+    --line: #2c3341;
+    --line-soft: rgba(255, 255, 255, 0.07);
+    --line-strong: rgba(255, 255, 255, 0.15);
+    --text: #e9ecf2;
+    --muted: #96a0b2;
+    --muted-2: #6f7a8d;
+    --accent: #f6c344;
+    --accent-soft: rgba(246, 195, 68, 0.13);
+    --accent-border: rgba(246, 195, 68, 0.38);
+    --accent-fg: #1a1d24;
+    --hover: rgba(255, 255, 255, 0.055);
+    --hover-strong: rgba(255, 255, 255, 0.1);
+    --btn-bg: rgba(255, 255, 255, 0.045);
+    --danger: #ff7373;
+    --danger-bg: rgba(255, 115, 115, 0.12);
+    --danger-border: rgba(255, 115, 115, 0.4);
+    --danger-text: #ffb3b3;
+    --ok: #6fcf7f;
+    --ok-soft: rgba(111, 207, 127, 0.13);
+    --ok-border: rgba(111, 207, 127, 0.35);
+    --track: rgba(255, 255, 255, 0.08);
+    --scroll: #3b4454;
+    --shadow-card: rgba(0, 0, 0, 0.14);
+    --glow-blue: rgba(66, 133, 244, 0.14);
+    --glow-amber: rgba(246, 195, 68, 0.09);
+    --bg-top: #171b22;
+    --bg-bottom: #11141a;
+  }
+
+  html[data-theme="light"] {
+    color-scheme: light;
+    --bg: #eef1f5;
+    --panel: #ffffff;
+    --panel-top: #ffffff;
+    --panel-bottom: #fbfcfe;
+    --panel-hover: #f4f7fb;
+    --line: #d3d8e0;
+    --line-soft: rgba(15, 23, 42, 0.09);
+    --line-strong: rgba(15, 23, 42, 0.2);
+    --text: #1b1f27;
+    --muted: #5a6475;
+    --muted-2: #7b8598;
+    --accent: #9a5b00;
+    --accent-soft: rgba(154, 91, 0, 0.1);
+    --accent-border: rgba(154, 91, 0, 0.38);
+    --accent-fg: #ffffff;
+    --hover: rgba(15, 23, 42, 0.05);
+    --hover-strong: rgba(15, 23, 42, 0.09);
+    --btn-bg: rgba(15, 23, 42, 0.035);
+    --danger: #c62f2f;
+    --danger-bg: rgba(198, 47, 47, 0.09);
+    --danger-border: rgba(198, 47, 47, 0.38);
+    --danger-text: #991b1b;
+    --ok: #15803d;
+    --ok-soft: rgba(21, 128, 61, 0.1);
+    --ok-border: rgba(21, 128, 61, 0.35);
+    --track: rgba(15, 23, 42, 0.09);
+    --scroll: #c1c8d3;
+    --shadow-card: rgba(15, 23, 42, 0.06);
+    --glow-blue: rgba(66, 133, 244, 0.09);
+    --glow-amber: rgba(246, 195, 68, 0.16);
+    --bg-top: #f9fafc;
+    --bg-bottom: #e8ecf2;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    overflow: hidden;
+    background:
+      radial-gradient(820px 420px at 14% -12%, var(--glow-blue) 0%, rgba(0, 0, 0, 0) 70%),
+      radial-gradient(640px 360px at 100% 112%, var(--glow-amber) 0%, rgba(0, 0, 0, 0) 70%),
+      linear-gradient(180deg, var(--bg-top) 0%, var(--bg) 55%, var(--bg-bottom) 100%);
+    color: var(--text);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    font-size: 13.5px;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  button {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  button:focus-visible {
+    outline: 2px solid var(--accent-border);
+    outline-offset: 2px;
+  }
+
+  svg {
+    display: block;
+    flex: 0 0 auto;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    width: min(980px, calc(100% - 48px));
+    height: 100%;
+    margin: 0 auto;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 26px 0 16px;
+    flex: 0 0 auto;
+  }
+
+  .title {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .logo {
+    width: 46px;
+    height: 46px;
+    flex: 0 0 46px;
+    display: grid;
+    place-items: center;
+    border-radius: 14px;
+    border: 1px solid var(--accent-border);
+    background: linear-gradient(145deg, var(--accent-soft), var(--hover));
+    color: var(--accent);
+    box-shadow: 0 12px 28px var(--shadow-card), inset 0 1px 0 var(--hover-strong);
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 24px;
+    line-height: 1.15;
+    font-weight: 650;
+    letter-spacing: -0.4px;
+  }
+
+  .summary {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 12.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .head-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+
+  .icon-btn {
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    color: var(--muted);
+    transition: background 0.14s ease, color 0.14s ease, transform 0.1s ease;
+  }
+
+  .icon-btn:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+
+  .icon-btn:active {
+    transform: scale(0.94);
+  }
+
+  .icon-btn.close:hover {
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 4px 14px;
+    flex: 0 0 auto;
+  }
+
+  .bar-hint {
+    min-width: 0;
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 38px;
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--btn-bg);
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 550;
+    white-space: nowrap;
+    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+  }
+
+  .btn:hover:not(:disabled) {
+    background: var(--hover);
+    border-color: var(--line-strong);
+    color: var(--text);
+  }
+
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .btn.danger:hover:not(:disabled) {
+    border-color: var(--danger-border);
+    background: var(--danger-bg);
+    color: var(--danger-text);
+  }
+
+  .content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 2px 4px 20px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll) transparent;
+  }
+
+  .content::-webkit-scrollbar {
+    width: 9px;
+  }
+
+  .content::-webkit-scrollbar-thumb {
+    border-radius: 9px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    background-color: var(--scroll);
+  }
+
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .entry {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 12px;
+    border: 1px solid var(--line-soft);
+    border-radius: 13px;
+    background: linear-gradient(180deg, var(--panel-top), var(--panel-bottom));
+    box-shadow: 0 6px 18px var(--shadow-card);
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+
+  .entry:hover {
+    border-color: var(--line-strong);
+    background: var(--panel-hover);
+  }
+
+  .file-icon {
+    width: 38px;
+    height: 38px;
+    flex: 0 0 38px;
+    display: grid;
+    place-items: center;
+    border-radius: 11px;
+    border: 1px solid var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .entry[data-status="done"] .file-icon {
+    border-color: var(--ok-border);
+    background: var(--ok-soft);
+    color: var(--ok);
+  }
+
+  .entry[data-status="error"] .file-icon {
+    border-color: var(--danger-border);
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+
+  .entry-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .entry-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .entry-title {
+    min-width: 0;
+    flex: 0 1 auto;
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .entry-status {
+    flex: 0 0 auto;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 10.5px;
+    font-weight: 650;
+    line-height: 1.45;
+    white-space: nowrap;
+  }
+
+  .entry-status[data-status="done"] {
+    border-color: var(--ok-border);
+    background: var(--ok-soft);
+    color: var(--ok);
+  }
+
+  .entry-status[data-status="error"] {
+    border-color: var(--danger-border);
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+
+  .entry-url {
+    color: var(--muted-2);
+    font-size: 11.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .progress-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 2px;
+  }
+
+  .progress-bar {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 80px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--track);
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    width: 0%;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--accent), #ff9f5a);
+    transition: width 0.18s ease;
+  }
+
+  .entry[data-status="done"] .progress-fill {
+    background: var(--ok);
+  }
+
+  .entry[data-status="error"] .progress-fill {
+    background: var(--danger);
+  }
+
+  .progress-bar.indeterminate .progress-fill {
+    width: 38% !important;
+    animation: progress-slide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .progress-text {
+    flex: 0 0 auto;
+    max-width: 45%;
+    color: var(--muted);
+    font-size: 11.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .folder-btn {
+    flex: 0 0 auto;
+    height: 34px;
+    padding: 0 11px;
+    font-size: 12px;
+  }
+
+  .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    margin: 12px auto 0;
+    padding: 42px 28px 38px;
+    max-width: 620px;
+    border: 1px dashed var(--line);
+    border-radius: 18px;
+    background: var(--btn-bg);
+  }
+
+  .empty-art {
+    width: 74px;
+    height: 74px;
+    display: grid;
+    place-items: center;
+    margin-bottom: 16px;
+    border-radius: 22px;
+    border: 1px solid var(--accent-border);
+    background: radial-gradient(circle at 30% 25%, var(--accent-soft), transparent 75%);
+    color: var(--accent);
+  }
+
+  .empty h2 {
+    margin: 0 0 8px;
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -0.2px;
+  }
+
+  .empty p {
+    margin: 0;
+    max-width: 460px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  footer {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 13px 0 17px;
+    border-top: 1px solid var(--line-soft);
+    color: var(--muted-2);
+    font-size: 11.5px;
+  }
+
+  .foot-note {
+    min-width: 0;
+    flex: 1 1 260px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    line-height: 1.4;
+  }
+
+  .oss-note {
+    padding: 0 8px;
+    color: var(--muted-2);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  @keyframes progress-slide {
+    0% {
+      transform: translateX(-120%);
+    }
+    100% {
+      transform: translateX(300%);
+    }
+  }
+
+  @media (max-width: 760px) {
+    .wrap {
+      width: calc(100% - 28px);
+    }
+
+    header {
+      padding: 18px 0 12px;
+    }
+
+    .entry {
+      flex-wrap: wrap;
+    }
+
+    .folder-btn {
+      margin-left: 50px;
+    }
+
+    .progress-text {
+      max-width: 50%;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-delay: 0ms !important;
+      transition-duration: 0.001ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="title">
+      <div class="logo" aria-hidden="true">
+        <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v12"></path><path d="M7 10l5 5 5-5"></path><path d="M5 20h14"></path>
+        </svg>
+      </div>
+      <div style="min-width: 0">
+        <h1>Загрузки</h1>
+        <p class="summary" id="summary">Загрузка…</p>
+      </div>
+    </div>
+    <div class="head-actions">
+      <button class="icon-btn close" id="close" type="button" title="Закрыть (Esc)" aria-label="Закрыть">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18"></path>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="bar">
+    <span class="bar-hint">Скачанные файлы остаются на этом компьютере.</span>
+    <button class="btn danger" id="clear-done" type="button" title="Удалить из списка завершённые и неудавшиеся загрузки" disabled>Очистить завершённые</button>
+  </div>
+
+  <main class="content" id="content">
+    <div class="list" id="list" hidden></div>
+    <div class="empty" id="empty" hidden>
+      <div class="empty-art" aria-hidden="true">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v12"></path><path d="M7 10l5 5 5-5"></path><path d="M5 20h14"></path>
+        </svg>
+      </div>
+      <h2>Загрузок пока нет</h2>
+      <p>Когда вы скачаете файл из RustBrowser, он появится в этом списке. Ссылки на скачивание можно открывать как обычные страницы.</p>
+    </div>
+  </main>
+
+  <footer>
+    <div class="foot-note">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto">
+        <rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+      </svg>
+      <span>Список загрузок хранится только на этом компьютере и никуда не отправляется</span>
+    </div>
+    <span class="oss-note" title="RustBrowser 1.1.0 · открытый исходный код · лицензия MIT">Open Source · MIT</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const send = (msg) => {
+    try {
+      window.ipc.postMessage(JSON.stringify(msg));
+    } catch (_) {
+      // IPC ещё не готов — ничего страшного.
+    }
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  const listEl = $('list');
+  const emptyEl = $('empty');
+  const summaryEl = $('summary');
+  const clearBtn = $('clear-done');
+
+  const ICON_FILE = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path><path d="M12 11v6"></path><path d="M9.5 14.5L12 17l2.5-2.5"></path></svg>';
+  const ICON_FOLDER = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>';
+
+  let state = { type: 'downloads', items: [], light: false };
+  const rows = new Map();
+
+  function applyTheme(light) {
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  }
+  window.__rustBrowserSetTheme = (light) => applyTheme(!!light);
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function formatBytes(bytes) {
+    if (!isFinite(bytes) || bytes <= 0) return '0 Б';
+    const units = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'];
+    let value = bytes;
+    let index = 0;
+    while (value >= 1024 && index < units.length - 1) {
+      value /= 1024;
+      index += 1;
+    }
+    const digits = index === 0 || value >= 100 ? 0 : (value >= 10 ? 1 : 2);
+    return value.toFixed(digits).replace('.', ',') + ' ' + units[index];
+  }
+
+  function statusKind(status) {
+    if (status === 'done') return 'done';
+    if (status === 'error') return 'error';
+    return 'downloading';
+  }
+
+  function createRow(item) {
+    const root = el('article', 'entry');
+    root.dataset.id = String(item.id);
+    root.dataset.status = 'downloading';
+
+    const icon = el('div', 'file-icon');
+    icon.innerHTML = ICON_FILE;
+
+    const main = el('div', 'entry-main');
+    const head = el('div', 'entry-head');
+    const title = el('span', 'entry-title');
+    const status = el('span', 'entry-status');
+    head.append(title, status);
+
+    const url = el('span', 'entry-url');
+    const progressRow = el('div', 'progress-row');
+    const bar = el('div', 'progress-bar');
+    bar.setAttribute('role', 'progressbar');
+    bar.setAttribute('aria-valuemin', '0');
+    bar.setAttribute('aria-valuemax', '100');
+    const fill = el('div', 'progress-fill');
+    bar.appendChild(fill);
+    const text = el('span', 'progress-text');
+    progressRow.append(bar, text);
+    main.append(head, url, progressRow);
+
+    const folder = el('button', 'btn folder-btn');
+    folder.type = 'button';
+    folder.innerHTML = ICON_FOLDER + '<span>Открыть папку</span>';
+    folder.addEventListener('click', () => {
+      send({ cmd: 'downloads_open_folder', id: Number(root.dataset.id) });
+    });
+
+    root.append(icon, main, folder);
+    return { root, title, status, url, bar, fill, text, folder };
+  }
+
+  function updateRow(row, item) {
+    const kind = statusKind(item.status);
+    row.root.dataset.status = kind;
+    row.title.textContent = item.filename || 'Файл';
+    row.title.title = item.filename || '';
+    row.url.textContent = item.url || '';
+    row.url.title = item.url || '';
+    row.status.dataset.status = kind;
+    row.status.textContent = kind === 'done' ? 'Готово' : (kind === 'error' ? 'Ошибка' : 'Загрузка…');
+
+    const received = Math.max(0, Number(item.received) || 0);
+    const total = Number(item.total);
+    const hasTotal = isFinite(total) && total > 0;
+    let percent = null;
+    if (kind === 'done') {
+      percent = 100;
+    } else if (hasTotal) {
+      percent = Math.max(0, Math.min(100, Math.round(received * 100 / total)));
+    }
+
+    row.bar.classList.toggle('indeterminate', percent === null && kind === 'downloading');
+    row.fill.style.width = percent === null ? '0%' : percent + '%';
+    if (percent === null) {
+      row.bar.removeAttribute('aria-valuenow');
+    } else {
+      row.bar.setAttribute('aria-valuenow', String(percent));
+    }
+
+    if (kind === 'done') {
+      row.text.textContent = received > 0 ? '100% · ' + formatBytes(received) : 'Скачано';
+    } else if (percent !== null) {
+      row.text.textContent = percent + '% · ' + formatBytes(received) + (hasTotal ? ' из ' + formatBytes(total) : '');
+    } else if (received > 0) {
+      row.text.textContent = formatBytes(received);
+    } else {
+      row.text.textContent = kind === 'error' ? 'Не удалось скачать' : 'Размер неизвестен';
+    }
+
+    const path = typeof item.path === 'string' ? item.path : '';
+    row.folder.disabled = !path;
+    row.folder.title = path ? 'Показать файл в проводнике' : 'Файл ещё не сохранён';
+  }
+
+  function renderList() {
+    const items = state.items;
+    const sameOrder = items.length === rows.size && items.every((item, index) => {
+      const child = listEl.children[index];
+      return child && child.dataset.id === String(item.id);
+    });
+
+    if (sameOrder && items.length > 0) {
+      items.forEach((item) => updateRow(rows.get(item.id), item));
+    } else {
+      const ids = new Set(items.map((item) => item.id));
+      for (const [id, row] of rows) {
+        if (!ids.has(id)) {
+          row.root.remove();
+          rows.delete(id);
+        }
+      }
+      const fragment = document.createDocumentFragment();
+      items.forEach((item) => {
+        let row = rows.get(item.id);
+        if (!row) {
+          row = createRow(item);
+          rows.set(item.id, row);
+        }
+        updateRow(row, item);
+        fragment.appendChild(row.root);
+      });
+      listEl.replaceChildren(fragment);
+    }
+
+    const isEmpty = items.length === 0;
+    listEl.hidden = isEmpty;
+    emptyEl.hidden = !isEmpty;
+
+    const active = items.filter((item) => item.status === 'downloading').length;
+    const failed = items.filter((item) => item.status === 'error').length;
+    const finished = items.filter((item) => item.status !== 'downloading').length;
+    if (isEmpty) {
+      summaryEl.textContent = 'Загрузок пока нет';
+    } else {
+      let summary = 'Всего загрузок: ' + items.length;
+      if (active > 0) summary += ' · идёт: ' + active;
+      if (failed > 0) summary += ' · с ошибкой: ' + failed;
+      summaryEl.textContent = summary;
+    }
+    clearBtn.disabled = finished === 0;
+  }
+
+  function render(next) {
+    if (!next || next.type !== 'downloads') {
+      return;
+    }
+    state = {
+      type: 'downloads',
+      items: Array.isArray(next.items) ? next.items : [],
+      light: !!next.light
+    };
+    applyTheme(state.light);
+    renderList();
+  }
+
+  $('close').addEventListener('click', () => send({ cmd: 'downloads_close' }));
+  clearBtn.addEventListener('click', () => {
+    if (!clearBtn.disabled) {
+      send({ cmd: 'downloads_clear_done' });
+    }
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      send({ cmd: 'downloads_close' });
+    }
+  });
+
+  window.__rbDownloadsState = (next) => render(next);
+  send({ cmd: 'downloads_ready' });
+})();
+</script>
+</body>
+</html>
