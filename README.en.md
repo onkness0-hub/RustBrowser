@@ -2,7 +2,7 @@
 
 # RustBrowser
 
-**A lightweight Windows browser built with Rust and WebView2: tabs, bookmarks, history, plugins, themes and fullscreen mode.**
+**A lightweight Windows browser built with Rust and WebView2: tabs, bookmarks, history, plugins, downloads, themes and fullscreen mode.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Rust 2024](https://img.shields.io/badge/Rust-2024-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/)
@@ -19,7 +19,7 @@ RustBrowser is an open-source browser for Windows 10/11 written in **Rust** and 
 the system **Microsoft Edge WebView2** runtime. The window is created with
 [`tao`](https://crates.io/crates/tao), web content is rendered with
 [`wry`](https://crates.io/crates/wry), and the entire browser UI (tabs, address bar, window
-controls, settings, library, plugin manager) is written in HTML/CSS/JS and embedded straight
+controls, settings, library, plugin manager, download manager) is written in HTML/CSS/JS and embedded straight
 into the executable. No external resources, no installer: a single exe, MIT license, open source.
 
 ## Contents
@@ -57,9 +57,16 @@ into the executable. No external resources, no installer: a single exe, MIT lice
   (bookmarks). It has *History* and *Bookmarks* tabs, search by title and URL, opening in
   the current or a new tab, deleting single entries and clearing history with a two-click
   confirmation. See [Library and themes](#library-and-themes).
+- **Downloads** — the down-arrow button on the toolbar opens the download manager over the
+  page: file name, progress bar, status (“Downloading…”, “Done”, “Error”) and an “Open
+  folder” button (highlights the downloaded file in Explorer). “Clear finished” removes
+  completed and failed downloads while active ones stay. Closes with `Esc` or the cross,
+  supports dark and light themes. The list is stored in `downloads.json` (up to 500
+  entries, newest first) and restored on the next launch; files themselves are saved by
+  WebView2 to the Windows Downloads folder and downloads are not blocked.
 - **Themes** — **Dark** (default), **Light** and **System** (follows Windows). Switched in
   the settings bar, saved to `settings.json` and applied immediately to the browser toolbar,
-  start page, library and plugin manager. See [Themes](#themes).
+  start page, library, plugin manager and download manager. See [Themes](#themes).
 - **Address bar** — understands full URLs (`https://…`), bare domains (`example.com`),
   `localhost` and IP addresses (opened over `http://`); anything else is sent to the selected
   search engine. Dangerous schemes such as `javascript:` are never executed and go to search.
@@ -90,7 +97,8 @@ into the executable. No external resources, no installer: a single exe, MIT lice
   third-party services; history and bookmarks are stored locally and never sent anywhere.
 - **Data** — cookies, cache and localStorage live in `%LOCALAPPDATA%\RustBrowser\WebView2`;
   settings live in `%LOCALAPPDATA%\RustBrowser\settings.json`, bookmarks in `bookmarks.json`,
-  history in `history.json` and the session in `session.json` (same folder).
+  history in `history.json`, the session in `session.json` and downloads in `downloads.json`
+  (same folder).
 
 ## Quick start
 
@@ -146,6 +154,7 @@ What is stored where (in `%LOCALAPPDATA%\RustBrowser`):
 | `bookmarks.json` | bookmarks: URL, title, time added | up to 2000 bookmarks; one bookmark per URL |
 | `session.json` | tabs of the previous session, active tab, per-tab zoom | up to 30 tabs |
 | `settings.json` | search engine, theme, plugin switch states | — |
+| `downloads.json` | downloads: file name, URL, received/total bytes, status, path | up to 500 entries; newest first |
 
 - Only web pages (`http://` and `https://`) are recorded in history, after loading finishes.
   The local new tab page is not recorded.
@@ -184,7 +193,7 @@ The settings bar (gear button) lets you choose a theme:
   it cannot be read).
 
 The theme is saved to `settings.json` (`theme`: `dark`, `light`, `system`) and applied
-immediately to the browser toolbar, start page, library and plugin manager. "System" is
+immediately to the browser toolbar, start page, library, plugin manager and download manager. "System" is
 evaluated when selected and at browser startup: if you change the Windows theme while the
 browser is running, restart RustBrowser or select "System" again.
 
@@ -291,6 +300,7 @@ from the manager, drop a plugin in manually and press "Reload list".
 | `Esc` in the settings bar | Close settings |
 | `Esc` in the library | Close the library |
 | `Esc` in the plugin manager | Close the manager |
+| `Esc` in the download manager | Close the download manager |
 
 ## Building from source
 
@@ -300,7 +310,7 @@ You need Rust 1.85+ and the WebView2 Runtime (see [Requirements](#requirements))
 git clone https://github.com/onkness0-hub/RustBrowser.git
 cd RustBrowser
 
-.\build.ps1 -Test          # unit tests for browser logic (tabs, URL, plugins, zoom, settings, history, bookmarks, session)
+.\build.ps1 -Test          # unit tests for browser logic (tabs, URL, plugins, zoom, settings, history, bookmarks, session, downloads)
 .\build.ps1 -Release -Run  # release build, copy exe to the project root and launch
 ```
 
@@ -345,16 +355,19 @@ RustBrowser/
 │  ├─ chrome.html / chrome.css / chrome.js   browser UI (toolbar, settings, plugins, zoom)
 │  ├─ library.html                           library: history and bookmarks (HTML/CSS/JS in one file)
 │  ├─ plugins.html                           plugin manager (HTML/CSS/JS in one file)
+│  ├─ downloads.html                         download manager (HTML/CSS/JS in one file)
 │  ├─ newtab.html                            local start page
 │  └─ content.js                             injected page keyboard shortcuts
 ├─ docs/screenshots/         README screenshots
 ├─ src/
 │  ├─ main.rs                tao event loop, window, WebView2 tabs, IPC, commands,
-│  │                         library and plugin manager overlays, history, bookmarks,
-│  │                         session, themes, fullscreen, settings
+│  │                         library, plugin and download manager overlays, history,
+│  │                         bookmarks, session, themes, fullscreen, settings,
+│  │                         WebView2 download events
 │  ├─ tabs.rs                pure tab state (TabStore), closed-tab stack and zoom + tests
 │  ├─ bookmarks.rs           bookmarks: limit, per-URL dedup, JSON + tests
 │  ├─ history.rs             browsing history: limit, entry refresh, JSON + tests
+│  ├─ downloads.rs           download list: limit, progress, statuses, JSON + tests
 │  ├─ session.rs             session save and restore + tests
 │  ├─ storage.rs             JSON data file reading and writing
 │  ├─ menu.rs                native Win32 tab context menu + tests
@@ -377,36 +390,41 @@ RustBrowser/
 
 - `tao` creates the single window; `wry` creates several child WebViews inside it: one for
   the browser UI (84 logical px tall), one per tab (the area below the toolbar), and an
-  overlay on demand above the content area — the library (history and bookmarks) or the
-  plugin manager. Inactive tabs are hidden (`set_visible(false)`) but kept alive, so their
+  overlay on demand above the content area — the library (history and bookmarks), the
+  plugin manager or the download manager. Inactive tabs are hidden (`set_visible(false)`) but kept alive, so their
   history and page state survive tab switches. In fullscreen the browser chrome is hidden
   and the active tab fills the window.
 - UI and Rust talk over IPC: JS calls `window.ipc.postMessage(JSON.stringify(...))`, and Rust
   pushes a state snapshot (`tabs`, `active`, `canGoBack`, `canGoForward`, `loading`,
   `isNewTab`, `maximized`, `fullscreen`, `searchEngine`, `zoom`, `pluginsActive`,
-  `pluginsTotal`, `pluginsOpen`, `libraryOpen`, `bookmarked`, `theme`, `light`) via
-  `window.__rustBrowserState(...)`. The plugin manager receives its own snapshot via
-  `window.__rustBrowserPluginsState(...)`, the library via `window.__rbLibraryState(...)`
-  (tab, bookmarks, history, whether the light theme is active).
+  `pluginsTotal`, `pluginsOpen`, `libraryOpen`, `downloadsOpen`, `bookmarked`, `theme`,
+  `light`) via `window.__rustBrowserState(...)`. The plugin manager receives its own snapshot
+  via `window.__rustBrowserPluginsState(...)`, the library via `window.__rbLibraryState(...)`
+  (tab, bookmarks, history, whether the light theme is active), and the download manager via
+  `window.__rbDownloadsState(...)` (download list and whether the light theme is active).
 - Settings are stored in `%LOCALAPPDATA%\RustBrowser\settings.json` (`search_engine`:
   `"google"` or `"duckduckgo"`, `theme`: `"dark"`, `"light"` or `"system"`, and
   `plugin_states`: per-plugin `id` → enabled). Missing or corrupted files fall back to
   defaults: Google, the dark theme and `enabled` from `plugin.json`. The start page receives
   the selected engine via `window.__rustBrowserSetSearch(...)`, the active search engine via
   `window.__rustBrowserSetEngine(...)`, and the theme via `window.__rustBrowserSetTheme(...)`;
-  the library and plugin manager receive the theme on creation and through their snapshots.
-- History (`history.json`), bookmarks (`bookmarks.json`) and the session (`session.json`)
-  live next to `settings.json` in `%LOCALAPPDATA%\RustBrowser`. A missing or corrupted file
-  is treated as empty and recreated.
+  the library, plugin manager and download manager receive the theme on creation and through
+  their snapshots.
+- History (`history.json`), bookmarks (`bookmarks.json`), the session (`session.json`) and
+  the download list (`downloads.json`) live next to `settings.json` in
+  `%LOCALAPPDATA%\RustBrowser`. A missing or corrupted file is treated as empty and recreated.
+- WebView2 download events (`DownloadStarting`, progress and state changes) are handled
+  directly through `webview2-com`/`windows-core`; files are saved by WebView2 itself, the
+  browser never blocks them and only keeps the list.
 - The window and taskbar icon is drawn procedurally in `src/icon.rs`; there are no external
   image assets.
-- Tab, URL, zoom, plugin, settings, bookmark, history, session, theme and tab menu logic is
-  independent of the GUI and covered by unit tests.
+- Tab, URL, zoom, plugin, settings, bookmark, history, download, session, theme and tab
+  menu logic is independent of the GUI and covered by unit tests.
 
 ## Testing and CI
 
-The project has **83 unit tests** (tabs, closed-tab stack, URL and search, zoom, plugins,
-settings, bookmarks, history, session, theme, tab menu):
+The project has **91 unit tests** (tabs, closed-tab stack, URL and search, zoom, plugins,
+settings, bookmarks, history, downloads, session, theme, tab menu):
 
 ```powershell
 .\build.ps1 -Test
@@ -441,7 +459,7 @@ Two GitHub Actions workflows are included:
 - [x] Bookmarks and browsing history
 - [x] Session restore after restart
 - [x] Dark, light and system themes
-- [ ] Download manager
+- [x] Download manager
 - [ ] Private mode
 - [ ] Plugin isolation, background scripts and plugin UI
 - [ ] Linux and macOS builds
@@ -475,7 +493,9 @@ and closed-source forks — provided the copyright notice and license text are p
 Third-party dependencies: [`tao`](https://crates.io/crates/tao),
 [`wry`](https://crates.io/crates/wry), [`serde`](https://crates.io/crates/serde),
 [`serde_json`](https://crates.io/crates/serde_json), [`url`](https://crates.io/crates/url),
-plus the system **Microsoft Edge WebView2** runtime. Exact versions are pinned in
+[`webview2-com`](https://crates.io/crates/webview2-com) and
+[`windows-core`](https://crates.io/crates/windows-core) (Windows only), plus the system
+**Microsoft Edge WebView2** runtime. Exact versions are pinned in
 [`Cargo.lock`](Cargo.lock).
 
 ---

@@ -20,6 +20,10 @@ tao = "0.38"
 url = "2"
 wry = { version = "0.58", features = ["devtools"] }
 
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
+
 [profile.release]
 opt-level = 3
 lto = "thin"
