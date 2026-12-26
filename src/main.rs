@@ -11,6 +11,7 @@
 
 mod bookmarks;
 mod dialog;
+mod downloads;
 mod history;
 mod icon;
 mod menu;
@@ -24,6 +25,10 @@ mod zoom;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+#[cfg(windows)]
+use std::sync::atomic::Ordering;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -34,6 +39,7 @@ use tao::window::{Fullscreen, Window, WindowBuilder};
 use wry::{NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder};
 
 use bookmarks::{Bookmark, Bookmarks};
+use downloads::{DownloadItem, Downloads};
 use history::{History, HistoryEntry};
 use menu::TabMenuAction;
 use plugins::Plugin;
@@ -51,6 +57,7 @@ const CHROME_JS: &str = include_str!("../assets/chrome.js");
 const NEWTAB_HTML: &str = include_str!("../assets/newtab.html");
 const PLUGINS_HTML: &str = include_str!("../assets/plugins.html");
 const LIBRARY_HTML: &str = include_str!("../assets/library.html");
+const DOWNLOADS_HTML: &str = include_str!("../assets/downloads.html");
 /// Скрипт, внедряемый в каждую веб-страницу: горячие клавиши браузера.
 const CONTENT_KEYS_JS: &str = include_str!("../assets/content.js");
 
@@ -110,6 +117,7 @@ enum Source {
     Content(u64),
     Plugins,
     Library,
+    Downloads,
 }
 
 /// Команды из JavaScript (`window.ipc.postMessage(JSON.stringify(...))`).
@@ -208,6 +216,14 @@ enum Cmd {
     SetTheme {
         theme: Theme,
     },
+    // ----- менеджер загрузок -----
+    DownloadsReady,
+    DownloadsOpen,
+    DownloadsClose,
+    DownloadsClearDone,
+    DownloadsOpenFolder {
+        id: u64,
+    },
 }
 
 /// Раздел библиотеки: закладки или история.
@@ -224,6 +240,7 @@ enum LibraryTab {
 enum OverlayKind {
     Plugins,
     Library,
+    Downloads,
 }
 
 /// Оверлей поверх области содержимого (отдельный WebView).
@@ -265,6 +282,29 @@ enum UserEvent {
     NewWindow {
         url: String,
     },
+    DownloadStarted {
+        id: u64,
+        url: String,
+        path: String,
+        received: u64,
+        total: Option<u64>,
+    },
+    DownloadProgress {
+        id: u64,
+        received: u64,
+        total: Option<u64>,
+    },
+    DownloadFinished {
+        id: u64,
+        received: u64,
+        total: Option<u64>,
+        path: Option<String>,
+        status: &'static str,
+    },
+    /// Проверка через таймер: не зависла ли повторная попытка загрузки.
+    DownloadStalled {
+        id: u64,
+    },
 }
 
 #[derive(Serialize)]
@@ -294,6 +334,7 @@ struct StateSnapshot {
     plugins_total: usize,
     plugins_open: bool,
     library_open: bool,
+    downloads_open: bool,
     bookmarked: bool,
     theme: Theme,
     light: bool,
@@ -330,6 +371,16 @@ struct LibrarySnapshot<'a> {
     light: bool,
 }
 
+/// Снимок списка загрузок для его оверлея.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadsSnapshot<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    items: &'a [DownloadItem],
+    light: bool,
+}
+
 /// Настройки браузера, которые сохраняются в `%LOCALAPPDATA%\RustBrowser\settings.json`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -358,6 +409,9 @@ struct Browser {
     data_dir: PathBuf,
     bookmark_store: Bookmarks,
     history_store: History,
+    downloads: Downloads,
+    /// Счётчик id для новых загрузок (продолжает `downloads.next_id`).
+    download_ids: Arc<AtomicU64>,
     /// Раздел, открытый в библиотеке (закладки или история).
     library_tab: LibraryTab,
     plugins_dir: PathBuf,
@@ -382,6 +436,8 @@ impl Browser {
         let maximized = window.is_maximized();
         let bookmark_store = Bookmarks::load(&data_dir.join("bookmarks.json"));
         let history_store = History::load(&data_dir.join("history.json"));
+        let downloads = Downloads::load(&data_dir.join("downloads.json"));
+        let download_ids = Arc::new(AtomicU64::new(downloads.next_id()));
         let plugins_dir = data_dir.join("plugins");
         Self {
             window,
@@ -398,6 +454,8 @@ impl Browser {
             data_dir,
             bookmark_store,
             history_store,
+            downloads,
+            download_ids,
             library_tab: LibraryTab::default(),
             plugins_dir,
             plugins,
@@ -419,12 +477,20 @@ impl Browser {
         self.data_dir.join("session.json")
     }
 
+    fn downloads_path(&self) -> PathBuf {
+        self.data_dir.join("downloads.json")
+    }
+
     fn save_bookmarks(&self) {
         self.bookmark_store.save(&self.bookmarks_path());
     }
 
     fn save_history(&self) {
         self.history_store.save(&self.history_path());
+    }
+
+    fn save_downloads(&self) {
+        self.downloads.save(&self.downloads_path());
     }
 
     fn session_snapshot(&self) -> Session {
@@ -554,6 +620,12 @@ impl Browser {
                 .build_as_child(&self.window)?,
         };
         let _ = view.zoom(zoom_level);
+        #[cfg(windows)]
+        if let Err(err) =
+            attach_download_handlers(&view, self.proxy.clone(), Arc::clone(&self.download_ids))
+        {
+            eprintln!("RustBrowser: не удалось подписаться на загрузки: {err}");
+        }
         Ok(view)
     }
 
@@ -784,6 +856,7 @@ impl Browser {
         let source = match kind {
             OverlayKind::Plugins => Source::Plugins,
             OverlayKind::Library => Source::Library,
+            OverlayKind::Downloads => Source::Downloads,
         };
         let builder = WebViewBuilder::new_with_web_context(&mut self.context)
             .with_html(html)
@@ -858,6 +931,26 @@ impl Browser {
             }
             Err(err) => {
                 eprintln!("RustBrowser: не удалось открыть библиотеку: {err}");
+            }
+        }
+    }
+
+    fn open_downloads_overlay(&mut self) {
+        if let Some(overlay) = &self.overlay
+            && overlay.kind == OverlayKind::Downloads
+        {
+            let _ = overlay.view.focus();
+            self.push_downloads_state();
+            return;
+        }
+        match self.build_overlay(OverlayKind::Downloads, DOWNLOADS_HTML.to_string()) {
+            Ok(overlay) => {
+                self.overlay = Some(overlay);
+                self.sync_active_view();
+                self.push_state();
+            }
+            Err(err) => {
+                eprintln!("RustBrowser: не удалось открыть менеджер загрузок: {err}");
             }
         }
     }
@@ -1223,6 +1316,79 @@ impl Browser {
                 };
                 self.handle_cmd(source, cmd)
             }
+            UserEvent::DownloadStarted {
+                id,
+                url,
+                path,
+                received,
+                total,
+            } => {
+                // Повторная попытка WebView2 приходит как новая загрузка с тем
+                // же адресом и путём, пока прошлая запись ещё не завершена.
+                let retry = !path.is_empty()
+                    && self.downloads.items().iter().any(|item| {
+                        item.status != "done"
+                            && item.url == url
+                            && item.path.as_deref() == Some(path.as_str())
+                    });
+                if self.downloads.start(id, &url, Some(&path), received, total) {
+                    self.save_downloads();
+                    self.push_downloads_state();
+                    if retry {
+                        // Иногда последняя автоматическая попытка WebView2 так
+                        // и не начинает получать байты и не присылает
+                        // StateChanged. Если за 8 секунд прогресса нет — это
+                        // ошибка загрузки.
+                        let proxy = self.proxy.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_secs(8));
+                            let _ = proxy.send_event(UserEvent::DownloadStalled { id });
+                        });
+                    }
+                }
+                false
+            }
+            UserEvent::DownloadStalled { id } => {
+                let stalled = self
+                    .downloads
+                    .get(id)
+                    .is_some_and(|item| item.status == "downloading" && item.received == 0);
+                if stalled {
+                    let total = self.downloads.get(id).and_then(|item| item.total);
+                    if self.downloads.finish(id, 0, total, None, "error") {
+                        self.save_downloads();
+                        self.push_downloads_state();
+                    }
+                }
+                false
+            }
+            UserEvent::DownloadProgress {
+                id,
+                received,
+                total,
+            } => {
+                if self.downloads.update_progress(id, received, total) {
+                    self.save_downloads();
+                    self.push_downloads_state();
+                }
+                false
+            }
+            UserEvent::DownloadFinished {
+                id,
+                received,
+                total,
+                path,
+                status,
+            } => {
+                if self
+                    .downloads
+                    .finish(id, received, total, path.as_deref(), status)
+                {
+                    self.save_downloads();
+                    self.push_downloads_state();
+                }
+                false
+            }
             UserEvent::NavStarted { tab, url } => {
                 if self.store.navigate(tab, &url) {
                     self.push_state();
@@ -1331,6 +1497,18 @@ impl Browser {
                     .is_some();
                 if ready {
                     self.push_library_state();
+                    self.focus_active_page();
+                }
+            }
+            Cmd::DownloadsReady => {
+                let ready = self
+                    .overlay
+                    .as_mut()
+                    .filter(|overlay| overlay.kind == OverlayKind::Downloads)
+                    .map(|overlay| overlay.ready = true)
+                    .is_some();
+                if ready {
+                    self.push_downloads_state();
                     self.focus_active_page();
                 }
             }
@@ -1505,6 +1683,23 @@ impl Browser {
                     self.push_state();
                 }
             }
+            Cmd::DownloadsOpen => {
+                self.open_downloads_overlay();
+            }
+            Cmd::DownloadsClose => {
+                self.close_overlay();
+            }
+            Cmd::DownloadsClearDone => {
+                if self.downloads.clear_finished() {
+                    self.save_downloads();
+                    self.push_downloads_state();
+                }
+            }
+            Cmd::DownloadsOpenFolder { id } => {
+                if let Some(path) = self.downloads.get(id).and_then(|item| item.path.as_deref()) {
+                    open_download_folder(Path::new(path));
+                }
+            }
             Cmd::InstallPluginZip => {
                 if let Some(archive) = dialog::pick_plugin_zip(self.owner_hwnd()) {
                     self.install_plugin_zip(&archive);
@@ -1550,7 +1745,9 @@ impl Browser {
                 self.dismiss_overlay();
                 let target = match source {
                     Source::Content(id) => Some(id),
-                    Source::Chrome | Source::Plugins | Source::Library => self.store.active_id(),
+                    Source::Chrome | Source::Plugins | Source::Library | Source::Downloads => {
+                        self.store.active_id()
+                    }
                 };
                 if let Some(id) = target
                     && let Some(view) = self.views.get(&id)
@@ -1626,6 +1823,10 @@ impl Browser {
                 .overlay
                 .as_ref()
                 .is_some_and(|overlay| overlay.kind == OverlayKind::Library),
+            downloads_open: self
+                .overlay
+                .as_ref()
+                .is_some_and(|overlay| overlay.kind == OverlayKind::Downloads),
             bookmarked,
             theme: self.settings.theme,
             light: self.settings.theme.is_light(),
@@ -1712,6 +1913,32 @@ impl Browser {
         };
         let script =
             format!("window.__rbLibraryState && window.__rbLibraryState(JSON.parse({literal}))");
+        let _ = overlay.view.evaluate_script(&script);
+    }
+
+    /// Отправляет список загрузок в WebView менеджера загрузок, если он открыт.
+    fn push_downloads_state(&self) {
+        let Some(overlay) = self
+            .overlay
+            .as_ref()
+            .filter(|overlay| overlay.kind == OverlayKind::Downloads && overlay.ready)
+        else {
+            return;
+        };
+        let snapshot = DownloadsSnapshot {
+            kind: "downloads",
+            items: self.downloads.items(),
+            light: self.settings.theme.is_light(),
+        };
+        let Ok(json) = serde_json::to_string(&snapshot) else {
+            return;
+        };
+        let Ok(literal) = serde_json::to_string(&json) else {
+            return;
+        };
+        let script = format!(
+            "window.__rbDownloadsState && window.__rbDownloadsState(JSON.parse({literal}))"
+        );
         let _ = overlay.view.evaluate_script(&script);
     }
 
@@ -1814,6 +2041,188 @@ fn center_window(window: &Window) {
     let x = origin.x + (screen.width - outer.width) as i32 / 2;
     let y = origin.y + (screen.height - outer.height) as i32 / 2;
     window.set_outer_position(PhysicalPosition::new(x, y));
+}
+
+/// Подписывает WebView вкладки на события загрузок WebView2.
+///
+/// Загрузка не блокируется: `SetHandled`/`SetCancel` не вызываются, поэтому
+/// WebView2 сохраняет файл обычным образом, а браузер только получает
+/// уведомления о старте, прогрессе и завершении.
+#[cfg(windows)]
+fn attach_download_handlers(
+    view: &WebView,
+    proxy: EventLoopProxy<UserEvent>,
+    next_id: Arc<AtomicU64>,
+) -> webview2_com::Result<()> {
+    use webview2_com::DownloadStartingEventHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_4;
+    use windows_core::Interface;
+    use wry::WebViewExtWindows;
+
+    let webview = view.webview();
+    let webview4: ICoreWebView2_4 = webview.cast()?;
+    let mut token = 0i64;
+    let handler = DownloadStartingEventHandler::create(Box::new(move |_sender, args| {
+        if let Some(args) = args {
+            register_download(&args, &proxy, &next_id);
+        }
+        Ok(())
+    }));
+    unsafe { webview4.add_DownloadStarting(&handler, &mut token)? };
+    Ok(())
+}
+
+/// Заводит запись о начавшейся загрузке и подписывается на её прогресс и
+/// изменение состояния.
+#[cfg(windows)]
+fn register_download(
+    args: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2DownloadStartingEventArgs,
+    proxy: &EventLoopProxy<UserEvent>,
+    next_id: &AtomicU64,
+) {
+    use webview2_com::{BytesReceivedChangedEventHandler, StateChangedEventHandler, take_pwstr};
+    use windows_core::PWSTR;
+
+    let Ok(operation) = (unsafe { args.DownloadOperation() }) else {
+        return;
+    };
+
+    let mut raw_url = PWSTR::null();
+    let url = if unsafe { operation.Uri(&mut raw_url) }.is_ok() {
+        take_pwstr(raw_url)
+    } else {
+        String::new()
+    };
+
+    let mut raw_path = PWSTR::null();
+    let path = if unsafe { args.ResultFilePath(&mut raw_path) }.is_ok() {
+        take_pwstr(raw_path)
+    } else {
+        String::new()
+    };
+
+    let (received, total) = operation_progress(&operation);
+    let id = next_id.fetch_add(1, Ordering::Relaxed) + 1;
+    let _ = proxy.send_event(UserEvent::DownloadStarted {
+        id,
+        url,
+        path,
+        received,
+        total,
+    });
+
+    let progress_proxy = proxy.clone();
+    let progress_handler = BytesReceivedChangedEventHandler::create(Box::new(move |sender, _| {
+        if let Some(operation) = sender {
+            let (received, total) = operation_progress(&operation);
+            let _ = progress_proxy.send_event(UserEvent::DownloadProgress {
+                id,
+                received,
+                total,
+            });
+        }
+        Ok(())
+    }));
+    let mut progress_token = 0i64;
+    let _ = unsafe { operation.add_BytesReceivedChanged(&progress_handler, &mut progress_token) };
+
+    let state_proxy = proxy.clone();
+    let state_handler = StateChangedEventHandler::create(Box::new(move |sender, _| {
+        if let Some(operation) = sender {
+            send_terminal_state(&operation, id, &state_proxy);
+        }
+        Ok(())
+    }));
+    let mut state_token = 0i64;
+    let _ = unsafe { operation.add_StateChanged(&state_handler, &mut state_token) };
+    // Если загрузка завершилась или прервалась до подписки на события,
+    // состояние уже не IN_PROGRESS — фиксируем его сразу.
+    send_terminal_state(&operation, id, proxy);
+}
+
+/// Отправляет в главный цикл итог загрузки, если операция уже завершена или
+/// прервана. Для активной загрузки ничего не делает.
+#[cfg(windows)]
+fn send_terminal_state(
+    operation: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2DownloadOperation,
+    id: u64,
+    proxy: &EventLoopProxy<UserEvent>,
+) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS,
+    };
+
+    let mut state = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+    if unsafe { operation.State(&mut state) }.is_err()
+        || state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS
+    {
+        return;
+    }
+    let (received, total) = operation_progress(operation);
+    let path = operation_path(operation);
+    let status = if state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED {
+        "done"
+    } else {
+        "error"
+    };
+    let _ = proxy.send_event(UserEvent::DownloadFinished {
+        id,
+        received,
+        total,
+        path,
+        status,
+    });
+}
+
+#[cfg(windows)]
+fn operation_progress(
+    operation: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2DownloadOperation,
+) -> (u64, Option<u64>) {
+    let mut received = 0i64;
+    let mut total = 0i64;
+    let _ = unsafe { operation.BytesReceived(&mut received) };
+    let _ = unsafe { operation.TotalBytesToReceive(&mut total) };
+    (received.max(0) as u64, (total > 0).then_some(total as u64))
+}
+
+#[cfg(windows)]
+fn operation_path(
+    operation: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2DownloadOperation,
+) -> Option<String> {
+    use webview2_com::take_pwstr;
+    use windows_core::PWSTR;
+
+    let mut raw = PWSTR::null();
+    unsafe { operation.ResultFilePath(&mut raw) }.ok()?;
+    let path = take_pwstr(raw);
+    (!path.is_empty()).then_some(path)
+}
+
+/// Открывает проводник с выделенным скачанным файлом (или его папкой, если
+/// файл уже удалён).
+fn open_download_folder(path: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut command = Command::new("explorer.exe");
+        if path.exists() {
+            let mut arg = std::ffi::OsString::from("/select,");
+            arg.push(path.as_os_str());
+            command.arg(arg);
+        } else if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+            command.arg(dir);
+        } else {
+            return;
+        }
+        let _ = command.creation_flags(CREATE_NO_WINDOW).spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+    }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
