@@ -9,10 +9,16 @@
 //! отдельный «служебный» WebView с локальным HTML; каждая вкладка — свой WebView
 //! поверх области контента. Обмен сообщениями идёт через IPC (`window.ipc`).
 
+mod bookmarks;
 mod dialog;
+mod history;
 mod icon;
+mod menu;
 mod plugins;
+mod session;
+mod storage;
 mod tabs;
+mod theme;
 mod url;
 mod zoom;
 
@@ -27,8 +33,13 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Fullscreen, Window, WindowBuilder};
 use wry::{NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder};
 
+use bookmarks::{Bookmark, Bookmarks};
+use history::{History, HistoryEntry};
+use menu::TabMenuAction;
 use plugins::Plugin;
+use session::{Session, SessionTab};
 use tabs::{CloseOutcome, NEW_TAB_TITLE, TabStore};
+use theme::Theme;
 use url::{SearchEngine, is_web_url, resolve_input};
 
 /// Высота панели браузера (полоса вкладок 40 + панель навигации 44).
@@ -39,6 +50,7 @@ const CHROME_CSS: &str = include_str!("../assets/chrome.css");
 const CHROME_JS: &str = include_str!("../assets/chrome.js");
 const NEWTAB_HTML: &str = include_str!("../assets/newtab.html");
 const PLUGINS_HTML: &str = include_str!("../assets/plugins.html");
+const LIBRARY_HTML: &str = include_str!("../assets/library.html");
 /// Скрипт, внедряемый в каждую веб-страницу: горячие клавиши браузера.
 const CONTENT_KEYS_JS: &str = include_str!("../assets/content.js");
 
@@ -50,10 +62,20 @@ fn chrome_html() -> String {
     )
 }
 
-/// HTML стартовой страницы с применённой поисковой системой.
-fn newtab_html(engine: SearchEngine) -> String {
+/// HTML стартовой страницы с применённой поисковой системой и темой.
+fn newtab_html(engine: SearchEngine, light: bool) -> String {
+    // Тема подставляется прямо в атрибут `<html>`, чтобы страница не мигала
+    // тёмным фоном до выполнения скрипта.
+    let html = NEWTAB_HTML.replacen(
+        "<html lang=\"ru\" data-engine=\"google\">",
+        &format!(
+            "<html lang=\"ru\" data-engine=\"google\" data-theme=\"{}\">",
+            if light { "light" } else { "dark" }
+        ),
+        1,
+    );
     format!(
-        "{NEWTAB_HTML}\n<script>window.__rustBrowserSetSearch && window.__rustBrowserSetSearch(\"{}\");</script>",
+        "{html}\n<script>window.__rustBrowserSetSearch && window.__rustBrowserSetSearch(\"{}\");window.__rustBrowserSetTheme && window.__rustBrowserSetTheme({light});</script>",
         engine.id()
     )
 }
@@ -66,12 +88,28 @@ fn search_engine_script(engine: SearchEngine) -> String {
     )
 }
 
-/// Откуда пришла команда: из панели браузера, со страницы или из менеджера плагинов.
+/// Скрипт, который переключает тему на уже открытой странице (панель, стартовая
+/// страница, оверлеи). Обычные сайты этот объект игнорируют.
+fn theme_script(light: bool) -> String {
+    format!("window.__rustBrowserSetTheme && window.__rustBrowserSetTheme({light})")
+}
+
+/// Время в секундах Unix для истории и закладок.
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+}
+
+/// Откуда пришла команда: из панели браузера, со страницы, из менеджера
+/// плагинов или из библиотеки (закладки и история).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Source {
     Chrome,
     Content(u64),
     Plugins,
+    Library,
 }
 
 /// Команды из JavaScript (`window.ipc.postMessage(JSON.stringify(...))`).
@@ -132,6 +170,67 @@ enum Cmd {
     },
     #[serde(rename = "devtools")]
     DevTools,
+    // ----- закладки, история и библиотека (v1.1) -----
+    ToggleBookmark,
+    OpenLibrary {
+        tab: Option<LibraryTab>,
+    },
+    CloseLibrary,
+    LibraryReady,
+    SetLibraryTab {
+        tab: LibraryTab,
+    },
+    RemoveBookmark {
+        id: u64,
+    },
+    RemoveHistory {
+        id: u64,
+    },
+    ClearHistory,
+    OpenUrl {
+        url: String,
+        new_tab: Option<bool>,
+    },
+    // ----- вкладки и тема (v1.1) -----
+    ReopenTab,
+    DuplicateTab {
+        id: u64,
+    },
+    ReloadTab {
+        id: u64,
+    },
+    CloseOtherTabs {
+        id: u64,
+    },
+    TabMenu {
+        id: u64,
+    },
+    SetTheme {
+        theme: Theme,
+    },
+}
+
+/// Раздел библиотеки: закладки или история.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum LibraryTab {
+    #[default]
+    History,
+    Bookmarks,
+}
+
+/// Что открыто поверх страниц: менеджер плагинов или библиотека.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OverlayKind {
+    Plugins,
+    Library,
+}
+
+/// Оверлей поверх области содержимого (отдельный WebView).
+struct Overlay {
+    kind: OverlayKind,
+    view: WebView,
+    ready: bool,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -194,6 +293,10 @@ struct StateSnapshot {
     plugins_active: usize,
     plugins_total: usize,
     plugins_open: bool,
+    library_open: bool,
+    bookmarked: bool,
+    theme: Theme,
+    light: bool,
 }
 
 /// Уведомление в менеджере плагинов (успех или ошибка последнего действия).
@@ -215,6 +318,18 @@ struct PluginsSnapshot<'a> {
     notice: Option<&'a PluginNotice>,
 }
 
+/// Снимок библиотеки (закладки и история) для её оверлея.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LibrarySnapshot<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    tab: LibraryTab,
+    bookmarks: &'a [Bookmark],
+    history: &'a [HistoryEntry],
+    light: bool,
+}
+
 /// Настройки браузера, которые сохраняются в `%LOCALAPPDATA%\RustBrowser\settings.json`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -222,6 +337,8 @@ struct Settings {
     search_engine: SearchEngine,
     /// Включённость плагинов по id (переопределяет `enabled` из plugin.json).
     plugin_states: HashMap<String, bool>,
+    /// Тема оформления: тёмная, светлая или как в системе.
+    theme: Theme,
 }
 
 struct Browser {
@@ -237,10 +354,15 @@ struct Browser {
     maximized: bool,
     fullscreen: bool,
     settings: Settings,
+    /// Каталог данных пользователя (`%LOCALAPPDATA%\RustBrowser`).
+    data_dir: PathBuf,
+    bookmark_store: Bookmarks,
+    history_store: History,
+    /// Раздел, открытый в библиотеке (закладки или история).
+    library_tab: LibraryTab,
     plugins_dir: PathBuf,
     plugins: Vec<Plugin>,
-    plugins_overlay: Option<WebView>,
-    plugins_overlay_ready: bool,
+    overlay: Option<Overlay>,
     plugin_notice: Option<PluginNotice>,
     plugin_notice_seq: u64,
 }
@@ -254,10 +376,13 @@ impl Browser {
         chrome: WebView,
         size: (f64, f64),
         settings: Settings,
-        plugins_dir: PathBuf,
+        data_dir: PathBuf,
         plugins: Vec<Plugin>,
     ) -> Self {
         let maximized = window.is_maximized();
+        let bookmark_store = Bookmarks::load(&data_dir.join("bookmarks.json"));
+        let history_store = History::load(&data_dir.join("history.json"));
+        let plugins_dir = data_dir.join("plugins");
         Self {
             window,
             context,
@@ -270,13 +395,61 @@ impl Browser {
             maximized,
             fullscreen: false,
             settings,
+            data_dir,
+            bookmark_store,
+            history_store,
+            library_tab: LibraryTab::default(),
             plugins_dir,
             plugins,
-            plugins_overlay: None,
-            plugins_overlay_ready: false,
+            overlay: None,
             plugin_notice: None,
             plugin_notice_seq: 0,
         }
+    }
+
+    fn bookmarks_path(&self) -> PathBuf {
+        self.data_dir.join("bookmarks.json")
+    }
+
+    fn history_path(&self) -> PathBuf {
+        self.data_dir.join("history.json")
+    }
+
+    fn session_path(&self) -> PathBuf {
+        self.data_dir.join("session.json")
+    }
+
+    fn save_bookmarks(&self) {
+        self.bookmark_store.save(&self.bookmarks_path());
+    }
+
+    fn save_history(&self) {
+        self.history_store.save(&self.history_path());
+    }
+
+    fn session_snapshot(&self) -> Session {
+        let tabs = self
+            .store
+            .tabs()
+            .iter()
+            .map(
+                |tab| match (!tab.is_new_tab && is_web_url(&tab.url)).then(|| tab.url.clone()) {
+                    Some(url) => SessionTab::web(&url, tab.zoom),
+                    None => SessionTab::blank(),
+                },
+            )
+            .collect();
+        let active = self
+            .store
+            .active_id()
+            .and_then(|id| self.store.tabs().iter().position(|tab| tab.id == id))
+            .unwrap_or(0);
+        Session { tabs, active }
+    }
+
+    /// Сохраняет текущий набор вкладок для восстановления при следующем запуске.
+    fn save_session(&self) {
+        self.session_snapshot().save(&self.session_path());
     }
 
     fn chrome_bounds(size: (f64, f64)) -> Rect {
@@ -323,8 +496,16 @@ impl Browser {
         visible: bool,
     ) -> wry::Result<WebView> {
         let bounds = self.content_bounds();
-        let init_script = plugins::build_init_script(CONTENT_KEYS_JS, &self.plugins);
+        let light = self.settings.theme.is_light();
         let initial_engine = self.settings.search_engine;
+        let mut init_script = plugins::build_init_script(CONTENT_KEYS_JS, &self.plugins);
+        if url.is_none() {
+            // Стартовая страница читает тему сразу при отрисовке, без мигания.
+            init_script.push_str(&format!(
+                "\nwindow.__rbTheme = '{}';",
+                if light { "light" } else { "dark" }
+            ));
+        }
         let zoom_level = self.store.get(id).map(|tab| tab.zoom).unwrap_or(1.0);
         let proxy_ipc = self.proxy.clone();
         let proxy_nav = self.proxy.clone();
@@ -369,7 +550,7 @@ impl Browser {
         let view = match url {
             Some(url) => builder.with_url(url).build_as_child(&self.window)?,
             None => builder
-                .with_html(newtab_html(initial_engine))
+                .with_html(newtab_html(initial_engine, light))
                 .build_as_child(&self.window)?,
         };
         let _ = view.zoom(zoom_level);
@@ -377,11 +558,11 @@ impl Browser {
     }
 
     /// Показывает WebView активной вкладки и прячет остальные.
-    /// Если открыт менеджер плагинов, все вкладки скрыты под его оверлеем.
+    /// Если открыт оверлей (плагины или библиотека), все вкладки скрыты под ним.
     fn sync_active_view(&self) {
         let active = self.store.active_id();
         let bounds = self.content_bounds();
-        let overlay_open = self.plugins_overlay.is_some();
+        let overlay_open = self.overlay.is_some();
         for (id, view) in &self.views {
             if Some(*id) == active {
                 let _ = view.set_bounds(bounds);
@@ -390,9 +571,9 @@ impl Browser {
                 let _ = view.set_visible(false);
             }
         }
-        if let Some(overlay) = &self.plugins_overlay {
-            let _ = overlay.set_bounds(bounds);
-            let _ = overlay.set_visible(true);
+        if let Some(overlay) = &self.overlay {
+            let _ = overlay.view.set_bounds(bounds);
+            let _ = overlay.view.set_visible(true);
         }
     }
 
@@ -413,11 +594,11 @@ impl Browser {
         }
     }
 
-    /// Фокус на то, что сейчас видно пользователю: оверлей плагинов, адресная
-    /// строка новой вкладки или содержимое активной вкладки.
+    /// Фокус на то, что сейчас видно пользователю: оверлей (плагины или
+    /// библиотека), адресная строка новой вкладки или содержимое активной вкладки.
     fn focus_active_page(&self) {
-        if let Some(overlay) = &self.plugins_overlay {
-            let _ = overlay.focus();
+        if let Some(overlay) = &self.overlay {
+            let _ = overlay.view.focus();
             return;
         }
         if !self.fullscreen && self.store.active().is_some_and(|tab| tab.is_new_tab) {
@@ -443,34 +624,52 @@ impl Browser {
         }
     }
 
+    /// Переключает тему на уже открытых страницах и оверлее.
+    fn apply_theme(&self) {
+        let script = theme_script(self.settings.theme.is_light());
+        for view in self.views.values() {
+            let _ = view.evaluate_script(&script);
+        }
+        if let Some(overlay) = &self.overlay {
+            let _ = overlay.view.evaluate_script(&script);
+        }
+    }
+
     fn open_new_tab(&mut self, url: Option<String>) {
-        self.dismiss_plugins_overlay();
-        let id = self.store.open_new_tab(url.as_deref());
+        self.open_tab_with_zoom(url, 1.0);
+    }
+
+    /// Открывает новую вкладку (возможно, с сохранённым масштабом) и делает её активной.
+    fn open_tab_with_zoom(&mut self, url: Option<String>, zoom: f64) {
+        self.dismiss_overlay();
+        let id = self.store.open_with_zoom(url.as_deref(), zoom);
         match self.create_content_view(id, url, true) {
             Ok(view) => {
                 self.views.insert(id, view);
             }
             Err(err) => {
                 eprintln!("RustBrowser: не удалось создать вкладку: {err}");
-                let _ = self.store.close(id);
+                self.store.discard(id);
                 return;
             }
         }
         self.sync_active_view();
         self.focus_active_page();
         self.push_state();
+        self.save_session();
     }
 
     fn close_tab(&mut self, id: u64) {
         match self.store.close(id) {
             CloseOutcome::NotFound => {}
-            CloseOutcome::Closed { new_active } => {
+            CloseOutcome::Closed { new_active: _ } => {
                 self.views.remove(&id);
                 self.sync_active_view();
-                if new_active.is_some() {
-                    self.focus_active_content();
+                if self.overlay.is_none() {
+                    self.focus_active_page();
                 }
                 self.push_state();
+                self.save_session();
             }
             CloseOutcome::ReplacedWithNew { new_tab } => {
                 self.views.remove(&id);
@@ -483,27 +682,125 @@ impl Browser {
                 self.sync_active_view();
                 self.focus_active_page();
                 self.push_state();
+                self.save_session();
             }
         }
     }
 
-    // ----- оверлей менеджера плагинов -----
+    /// Дублирует вкладку: та же страница (или пустая новая) и тот же масштаб.
+    fn duplicate_tab(&mut self, id: u64) {
+        let Some(tab) = self.store.get(id) else {
+            return;
+        };
+        let (url, zoom) = if tab.is_new_tab || tab.url.is_empty() {
+            (None, 1.0)
+        } else {
+            (Some(tab.url.clone()), tab.zoom)
+        };
+        self.open_tab_with_zoom(url, zoom);
+    }
 
-    fn open_plugins_overlay(&mut self) {
-        if self.plugins_overlay.is_some() {
-            self.focus_active_page();
+    /// Ctrl+Shift+T: возвращает последнюю закрытую веб-вкладку.
+    fn reopen_closed_tab(&mut self) {
+        self.dismiss_overlay();
+        let Some(closed) = self.store.take_closed() else {
+            return;
+        };
+        self.open_tab_with_zoom(Some(closed.url), closed.zoom);
+    }
+
+    /// Закрывает все вкладки, кроме указанной, и делает её активной.
+    fn close_other_tabs(&mut self, id: u64) {
+        self.dismiss_overlay();
+        if self.store.get(id).is_none() {
             return;
         }
+        if self.store.active_id() != Some(id) {
+            self.store.activate(id);
+            self.sync_active_view();
+        }
+        let removed = self.store.close_others(id);
+        for removed_id in removed {
+            self.views.remove(&removed_id);
+        }
+        self.focus_active_content();
+        self.push_state();
+        self.save_session();
+    }
+
+    /// Восстанавливает вкладки прошлого сеанса. Если восстанавливать нечего
+    /// или ничего не удалось создать — открывает одну новую вкладку.
+    fn restore_session(&mut self, session: &Session) {
+        if !session.has_content() {
+            self.open_new_tab(None);
+            return;
+        }
+        let mut restored: Vec<(usize, u64)> = Vec::new();
+        for (index, tab) in session
+            .tabs
+            .iter()
+            .take(session::MAX_SESSION_TABS)
+            .enumerate()
+        {
+            let url = tab
+                .url
+                .as_deref()
+                .filter(|url| is_web_url(url))
+                .map(str::to_string);
+            let zoom = if url.is_some() { tab.zoom } else { 1.0 };
+            let id = self.store.open_with_zoom(url.as_deref(), zoom);
+            match self.create_content_view(id, url, false) {
+                Ok(view) => {
+                    self.views.insert(id, view);
+                    restored.push((index, id));
+                }
+                Err(err) => {
+                    eprintln!("RustBrowser: не удалось восстановить вкладку: {err}");
+                    self.store.discard(id);
+                }
+            }
+        }
+        let Some(&(_, target)) = restored
+            .iter()
+            .min_by_key(|(index, _)| index.abs_diff(session.active))
+        else {
+            self.open_new_tab(None);
+            return;
+        };
+        self.store.activate(target);
+        self.sync_active_view();
+        self.focus_active_page();
+        self.push_state();
+        self.save_session();
+    }
+
+    // ----- оверлеи: менеджер плагинов и библиотека -----
+
+    /// Создаёт WebView оверлея поверх области содержимого.
+    fn build_overlay(&mut self, kind: OverlayKind, html: String) -> wry::Result<Overlay> {
         let proxy_ipc = self.proxy.clone();
         let bounds = self.content_bounds();
+        let light = self.settings.theme.is_light();
+        let source = match kind {
+            OverlayKind::Plugins => Source::Plugins,
+            OverlayKind::Library => Source::Library,
+        };
         let builder = WebViewBuilder::new_with_web_context(&mut self.context)
-            .with_html(PLUGINS_HTML)
+            .with_html(html)
+            .with_initialization_script(format!(
+                "window.__rbTheme = '{}';",
+                if light { "light" } else { "dark" }
+            ))
             .with_bounds(bounds)
             .with_visible(true)
-            .with_background_color((20, 23, 29, 255))
+            .with_background_color(if light {
+                (245, 247, 250, 255)
+            } else {
+                (20, 23, 29, 255)
+            })
             .with_ipc_handler(move |req: wry::http::Request<String>| {
                 let _ = proxy_ipc.send_event(UserEvent::Ipc {
-                    source: Source::Plugins,
+                    source,
                     body: req.body().clone(),
                 });
             });
@@ -514,10 +811,24 @@ impl Browser {
                 .with_default_context_menus(false)
                 .with_browser_accelerator_keys(false)
         };
-        match builder.build_as_child(&self.window) {
-            Ok(view) => {
-                self.plugins_overlay = Some(view);
-                self.plugins_overlay_ready = false;
+        let view = builder.build_as_child(&self.window)?;
+        Ok(Overlay {
+            kind,
+            view,
+            ready: false,
+        })
+    }
+
+    fn open_plugins_overlay(&mut self) {
+        if let Some(overlay) = &self.overlay
+            && overlay.kind == OverlayKind::Plugins
+        {
+            self.focus_active_page();
+            return;
+        }
+        match self.build_overlay(OverlayKind::Plugins, PLUGINS_HTML.to_string()) {
+            Ok(overlay) => {
+                self.overlay = Some(overlay);
                 self.plugin_notice = None;
                 self.sync_active_view();
                 self.push_state();
@@ -528,21 +839,43 @@ impl Browser {
         }
     }
 
-    /// Закрывает оверлей плагинов, возвращая активную вкладку на экран.
-    /// Новое состояние панели отправляется, если оверлей действительно был открыт.
-    fn dismiss_plugins_overlay(&mut self) {
-        if self.plugins_overlay.take().is_some() {
-            self.plugins_overlay_ready = false;
-            self.plugin_notice = None;
-            self.sync_active_view();
-            self.push_state();
+    fn open_library_overlay(&mut self, tab: Option<LibraryTab>) {
+        if let Some(tab) = tab {
+            self.library_tab = tab;
+        }
+        if let Some(overlay) = &self.overlay
+            && overlay.kind == OverlayKind::Library
+        {
+            let _ = overlay.view.focus();
+            self.push_library_state();
+            return;
+        }
+        match self.build_overlay(OverlayKind::Library, LIBRARY_HTML.to_string()) {
+            Ok(overlay) => {
+                self.overlay = Some(overlay);
+                self.sync_active_view();
+                self.push_state();
+            }
+            Err(err) => {
+                eprintln!("RustBrowser: не удалось открыть библиотеку: {err}");
+            }
         }
     }
 
-    fn close_plugins_overlay(&mut self) {
-        let had_overlay = self.plugins_overlay.is_some();
-        self.dismiss_plugins_overlay();
-        if had_overlay {
+    /// Закрывает оверлей, возвращая активную вкладку на экран.
+    /// Новое состояние панели отправляется, только если оверлей был открыт.
+    fn dismiss_overlay(&mut self) -> Option<OverlayKind> {
+        let overlay = self.overlay.take()?;
+        if overlay.kind == OverlayKind::Plugins {
+            self.plugin_notice = None;
+        }
+        self.sync_active_view();
+        self.push_state();
+        Some(overlay.kind)
+    }
+
+    fn close_overlay(&mut self) {
+        if self.dismiss_overlay().is_some() {
             self.focus_active_page();
         }
     }
@@ -595,7 +928,7 @@ impl Browser {
             }
         }
         self.sync_active_view();
-        if self.plugins_overlay.is_none() {
+        if self.overlay.is_none() {
             self.focus_active_page();
         }
     }
@@ -775,12 +1108,64 @@ impl Browser {
             let _ = view.zoom(next);
         }
         self.push_state();
+        self.save_session();
+    }
+
+    /// Ctrl+D: добавляет текущую страницу в закладки или убирает из них.
+    fn toggle_bookmark(&mut self) {
+        let Some(tab) = self
+            .store
+            .active()
+            .filter(|tab| !tab.is_new_tab && is_web_url(&tab.url))
+            .cloned()
+        else {
+            return;
+        };
+        let title = if tab.title == NEW_TAB_TITLE {
+            ""
+        } else {
+            tab.title.as_str()
+        };
+        self.bookmark_store.toggle(&tab.url, title, unix_now());
+        self.save_bookmarks();
+        self.push_state();
+        self.push_library_state();
+    }
+
+    /// Показывает нативное контекстное меню вкладки и выполняет выбор.
+    fn show_tab_menu(&mut self, id: u64) {
+        if self.store.get(id).is_none() {
+            return;
+        }
+        let Some(owner) = self.owner_hwnd() else {
+            return;
+        };
+        let total = self.store.tabs().len();
+        match menu::show_tab_menu(owner, total) {
+            Some(TabMenuAction::Reload) => {
+                if let Some(view) = self.views.get(&id) {
+                    let _ = view.reload();
+                }
+                if self.store.active_id() == Some(id) && self.overlay.is_none() {
+                    self.focus_active_content();
+                }
+            }
+            Some(TabMenuAction::Duplicate) => self.duplicate_tab(id),
+            Some(TabMenuAction::Close) => {
+                self.close_tab(id);
+                if self.overlay.is_none() {
+                    self.focus_active_page();
+                }
+            }
+            Some(TabMenuAction::CloseOthers) => self.close_other_tabs(id),
+            None => {}
+        }
     }
 
     fn toggle_fullscreen(&mut self) {
         let entering = self.window.fullscreen().is_none();
         if entering {
-            self.dismiss_plugins_overlay();
+            self.dismiss_overlay();
         }
         if entering {
             self.window
@@ -798,11 +1183,12 @@ impl Browser {
         if self.store.tabs().len() < 2 {
             return;
         }
-        self.dismiss_plugins_overlay();
+        self.dismiss_overlay();
         if self.store.cycle(delta).is_some() {
             self.sync_active_view();
             self.focus_active_content();
             self.push_state();
+            self.save_session();
         }
     }
 
@@ -840,6 +1226,7 @@ impl Browser {
             UserEvent::NavStarted { tab, url } => {
                 if self.store.navigate(tab, &url) {
                     self.push_state();
+                    self.save_session();
                 }
                 false
             }
@@ -847,9 +1234,23 @@ impl Browser {
                 if self.store.set_title(tab, &title) {
                     self.push_state();
                 }
+                // Заголовок обычно приходит после события загрузки — обновляем
+                // им запись в истории (если она уже есть и это не новая вкладка).
+                let url = self
+                    .store
+                    .get(tab)
+                    .filter(|tab| !tab.is_new_tab && is_web_url(&tab.url))
+                    .map(|tab| tab.url.clone());
+                if let Some(url) = url
+                    && self.history_store.update_title(&url, &title)
+                {
+                    self.save_history();
+                    self.push_library_state();
+                }
                 false
             }
             UserEvent::PageLoad { tab, event, url } => {
+                let mut history_changed = false;
                 let changed = match event {
                     PageLoadEvent::Started => is_web_url(&url) && self.store.navigate(tab, &url),
                     // `about:blank` — это либо созданная через `with_html` стартовая
@@ -858,10 +1259,26 @@ impl Browser {
                         self.apply_search_engine_to_tab(tab);
                         self.store.restore_new_tab(tab)
                     }
-                    PageLoadEvent::Finished => self.store.load_finished(tab, &url),
+                    PageLoadEvent::Finished => {
+                        let changed = self.store.load_finished(tab, &url);
+                        if is_web_url(&url) {
+                            let title = self
+                                .store
+                                .get(tab)
+                                .map(|tab| tab.title.clone())
+                                .unwrap_or_default();
+                            history_changed = self.history_store.record(&url, &title, unix_now());
+                        }
+                        changed
+                    }
                 };
+                if history_changed {
+                    self.save_history();
+                    self.push_library_state();
+                }
                 if changed {
                     self.push_state();
+                    self.save_session();
                 }
                 false
             }
@@ -894,14 +1311,31 @@ impl Browser {
                 self.focus_active_page();
             }
             Cmd::PluginsReady => {
-                if self.plugins_overlay.is_some() {
-                    self.plugins_overlay_ready = true;
+                let ready = self
+                    .overlay
+                    .as_mut()
+                    .filter(|overlay| overlay.kind == OverlayKind::Plugins)
+                    .map(|overlay| overlay.ready = true)
+                    .is_some();
+                if ready {
                     self.push_plugins_state();
                     self.focus_active_page();
                 }
             }
+            Cmd::LibraryReady => {
+                let ready = self
+                    .overlay
+                    .as_mut()
+                    .filter(|overlay| overlay.kind == OverlayKind::Library)
+                    .map(|overlay| overlay.ready = true)
+                    .is_some();
+                if ready {
+                    self.push_library_state();
+                    self.focus_active_page();
+                }
+            }
             Cmd::Navigate { input } => {
-                self.dismiss_plugins_overlay();
+                self.dismiss_overlay();
                 if let Some(target) = resolve_input(&input, self.settings.search_engine) {
                     self.navigate_active(&target);
                 } else if source == Source::Chrome {
@@ -910,21 +1344,21 @@ impl Browser {
                 }
             }
             Cmd::Back => {
-                self.dismiss_plugins_overlay();
+                self.dismiss_overlay();
                 self.with_active_view(|view| {
                     let _ = view.go_back();
                 });
                 self.focus_active_content();
             }
             Cmd::Forward => {
-                self.dismiss_plugins_overlay();
+                self.dismiss_overlay();
                 self.with_active_view(|view| {
                     let _ = view.go_forward();
                 });
                 self.focus_active_content();
             }
             Cmd::Reload => {
-                self.dismiss_plugins_overlay();
+                self.dismiss_overlay();
                 self.with_active_view(|view| {
                     let _ = view.reload();
                 });
@@ -935,15 +1369,15 @@ impl Browser {
                 self.open_new_tab(target);
             }
             Cmd::CloseTab { id } => {
-                self.dismiss_plugins_overlay();
+                self.dismiss_overlay();
                 let id = id.or_else(|| self.store.active_id());
                 if let Some(id) = id {
                     self.close_tab(id);
                 }
             }
             Cmd::ActivateTab { id } => {
-                let had_overlay = self.plugins_overlay.is_some();
-                self.dismiss_plugins_overlay();
+                let had_overlay = self.overlay.is_some();
+                self.dismiss_overlay();
                 if self.store.activate(id) {
                     self.sync_active_view();
                     self.focus_active_content();
@@ -955,8 +1389,8 @@ impl Browser {
             Cmd::NextTab => self.cycle_tab(1),
             Cmd::PrevTab => self.cycle_tab(-1),
             Cmd::SelectTab { index } => {
-                let had_overlay = self.plugins_overlay.is_some();
-                self.dismiss_plugins_overlay();
+                let had_overlay = self.overlay.is_some();
+                self.dismiss_overlay();
                 if self.store.select_index(index) {
                     self.sync_active_view();
                     self.focus_active_content();
@@ -966,8 +1400,8 @@ impl Browser {
                 }
             }
             Cmd::SelectLast => {
-                let had_overlay = self.plugins_overlay.is_some();
-                self.dismiss_plugins_overlay();
+                let had_overlay = self.overlay.is_some();
+                self.dismiss_overlay();
                 if self.store.select_last() {
                     self.sync_active_view();
                     self.focus_active_content();
@@ -978,7 +1412,7 @@ impl Browser {
             }
             Cmd::FocusAddress => {
                 if !self.fullscreen {
-                    self.dismiss_plugins_overlay();
+                    self.dismiss_overlay();
                     self.focus_address_bar();
                 }
             }
@@ -997,7 +1431,79 @@ impl Browser {
                 self.open_plugins_overlay();
             }
             Cmd::ClosePlugins => {
-                self.close_plugins_overlay();
+                self.close_overlay();
+            }
+            Cmd::OpenLibrary { tab } => {
+                self.open_library_overlay(tab);
+            }
+            Cmd::CloseLibrary => {
+                self.close_overlay();
+            }
+            Cmd::SetLibraryTab { tab } => {
+                if self.library_tab != tab {
+                    self.library_tab = tab;
+                    self.push_library_state();
+                }
+            }
+            Cmd::ToggleBookmark => {
+                self.toggle_bookmark();
+            }
+            Cmd::RemoveBookmark { id } => {
+                if self.bookmark_store.remove(id) {
+                    self.save_bookmarks();
+                    self.push_state();
+                    self.push_library_state();
+                }
+            }
+            Cmd::RemoveHistory { id } => {
+                if self.history_store.remove(id) {
+                    self.save_history();
+                    self.push_library_state();
+                }
+            }
+            Cmd::ClearHistory => {
+                if self.history_store.clear() {
+                    self.save_history();
+                    self.push_library_state();
+                }
+            }
+            Cmd::OpenUrl { url, new_tab } => {
+                if is_web_url(&url) {
+                    if new_tab.unwrap_or(true) {
+                        self.open_new_tab(Some(url));
+                    } else {
+                        self.dismiss_overlay();
+                        self.navigate_active(&url);
+                    }
+                }
+            }
+            Cmd::ReopenTab => {
+                self.reopen_closed_tab();
+            }
+            Cmd::DuplicateTab { id } => {
+                self.duplicate_tab(id);
+            }
+            Cmd::ReloadTab { id } => {
+                if let Some(view) = self.views.get(&id) {
+                    let _ = view.reload();
+                    if self.store.active_id() == Some(id) && self.overlay.is_none() {
+                        self.focus_active_content();
+                    }
+                }
+            }
+            Cmd::CloseOtherTabs { id } => {
+                self.close_other_tabs(id);
+            }
+            Cmd::TabMenu { id } => {
+                self.show_tab_menu(id);
+            }
+            Cmd::SetTheme { theme } => {
+                if self.settings.theme != theme {
+                    self.settings.theme = theme;
+                    save_settings(&self.settings);
+                    self.apply_theme();
+                    self.push_state();
+                }
             }
             Cmd::InstallPluginZip => {
                 if let Some(archive) = dialog::pick_plugin_zip(self.owner_hwnd()) {
@@ -1041,10 +1547,10 @@ impl Browser {
                 self.window_action(action);
             }
             Cmd::DevTools => {
-                self.dismiss_plugins_overlay();
+                self.dismiss_overlay();
                 let target = match source {
                     Source::Content(id) => Some(id),
-                    Source::Chrome | Source::Plugins => self.store.active_id(),
+                    Source::Chrome | Source::Plugins | Source::Library => self.store.active_id(),
                 };
                 if let Some(id) = target
                     && let Some(view) = self.views.get(&id)
@@ -1099,6 +1605,9 @@ impl Browser {
                 }
             })
             .collect();
+        let bookmarked = self.store.active().is_some_and(|tab| {
+            !tab.is_new_tab && !tab.url.is_empty() && self.bookmark_store.contains(&tab.url)
+        });
         StateSnapshot {
             kind: "state",
             active: self.store.active_id(),
@@ -1109,7 +1618,17 @@ impl Browser {
             zoom: self.store.active().map(|tab| tab.zoom).unwrap_or(1.0),
             plugins_active: self.plugins.iter().filter(|p| p.is_usable()).count(),
             plugins_total: self.plugins.len(),
-            plugins_open: self.plugins_overlay.is_some(),
+            plugins_open: self
+                .overlay
+                .as_ref()
+                .is_some_and(|overlay| overlay.kind == OverlayKind::Plugins),
+            library_open: self
+                .overlay
+                .as_ref()
+                .is_some_and(|overlay| overlay.kind == OverlayKind::Library),
+            bookmarked,
+            theme: self.settings.theme,
+            light: self.settings.theme.is_light(),
         }
     }
 
@@ -1144,10 +1663,11 @@ impl Browser {
     }
 
     fn push_plugins_state(&self) {
-        if !self.plugins_overlay_ready {
-            return;
-        }
-        let Some(overlay) = &self.plugins_overlay else {
+        let Some(overlay) = self
+            .overlay
+            .as_ref()
+            .filter(|overlay| overlay.kind == OverlayKind::Plugins && overlay.ready)
+        else {
             return;
         };
         let snapshot = PluginsSnapshot {
@@ -1165,13 +1685,41 @@ impl Browser {
         let script = format!(
             "window.__rustBrowserPluginsState && window.__rustBrowserPluginsState(JSON.parse({literal}))"
         );
-        let _ = overlay.evaluate_script(&script);
+        let _ = overlay.view.evaluate_script(&script);
+    }
+
+    /// Отправляет закладки и историю в WebView библиотеки, если она открыта.
+    fn push_library_state(&self) {
+        let Some(overlay) = self
+            .overlay
+            .as_ref()
+            .filter(|overlay| overlay.kind == OverlayKind::Library && overlay.ready)
+        else {
+            return;
+        };
+        let snapshot = LibrarySnapshot {
+            kind: "library",
+            tab: self.library_tab,
+            bookmarks: self.bookmark_store.items(),
+            history: self.history_store.entries(),
+            light: self.settings.theme.is_light(),
+        };
+        let Ok(json) = serde_json::to_string(&snapshot) else {
+            return;
+        };
+        let Ok(literal) = serde_json::to_string(&json) else {
+            return;
+        };
+        let script =
+            format!("window.__rbLibraryState && window.__rbLibraryState(JSON.parse({literal}))");
+        let _ = overlay.view.evaluate_script(&script);
     }
 
     /// Закрывает WebView до завершения процесса (контроллеры WebView2 должны
     /// уничтожаться раньше родительского окна).
     fn shutdown(&mut self) {
-        self.plugins_overlay = None;
+        self.save_session();
+        self.overlay = None;
         self.views.clear();
         self.chrome = None;
     }
@@ -1215,20 +1763,11 @@ fn settings_path() -> PathBuf {
 /// Читает настройки; при отсутствии или повреждении файла используются значения
 /// по умолчанию (поиск Google — как в Chrome, плагины — по их plugin.json).
 fn load_settings() -> Settings {
-    std::fs::read_to_string(settings_path())
-        .ok()
-        .and_then(|text| serde_json::from_str::<Settings>(&text).ok())
-        .unwrap_or_default()
+    storage::load_json::<Settings>(&settings_path())
 }
 
 fn save_settings(settings: &Settings) {
-    let dir = app_data_dir();
-    if std::fs::create_dir_all(&dir).is_err() {
-        return;
-    }
-    if let Ok(text) = serde_json::to_string_pretty(settings) {
-        let _ = std::fs::write(settings_path(), text);
-    }
+    storage::save_json(&settings_path(), settings);
 }
 
 /// Начальный размер окна в физических пикселях: не больше 1280×820 логических
@@ -1345,10 +1884,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         chrome,
         size,
         settings,
-        plugins_dir,
+        app_data_dir(),
         plugins,
     );
-    browser.open_new_tab(None);
+    browser.restore_session(&Session::load(&app_data_dir().join("session.json")));
 
     event_loop.run(move |event, _target, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -1383,6 +1922,8 @@ mod tests {
         let settings = Settings::default();
         assert_eq!(settings.search_engine, SearchEngine::Google);
         assert!(settings.plugin_states.is_empty());
+        assert_eq!(settings.theme, Theme::Dark);
+        assert!(!settings.theme.is_light());
     }
 
     #[test]
@@ -1390,12 +1931,21 @@ mod tests {
         let settings: Settings = serde_json::from_str(r#"{"search_engine":"duckduckgo"}"#).unwrap();
         assert_eq!(settings.search_engine, SearchEngine::DuckDuckGo);
         assert!(settings.plugin_states.is_empty());
+        assert_eq!(settings.theme, Theme::Dark);
+        let themed: Settings = serde_json::from_str(r#"{"theme":"light"}"#).unwrap();
+        assert_eq!(themed.theme, Theme::Light);
+        assert!(themed.theme.is_light());
+        let system: Settings =
+            serde_json::from_str(r#"{"search_engine":"google","theme":"system"}"#).unwrap();
+        assert_eq!(system.theme, Theme::System);
+        assert_eq!(system.search_engine, SearchEngine::Google);
     }
 
     #[test]
     fn settings_roundtrip_keeps_engine_and_plugin_states() {
         let mut settings = Settings {
             search_engine: SearchEngine::DuckDuckGo,
+            theme: Theme::Light,
             ..Settings::default()
         };
         settings.plugin_states.insert("hello".to_string(), false);
@@ -1405,6 +1955,19 @@ mod tests {
         assert_eq!(parsed, settings);
         assert_eq!(parsed.plugin_states.get("hello"), Some(&false));
         assert_eq!(parsed.plugin_states.get("dark"), Some(&true));
+        assert_eq!(parsed.theme, Theme::Light);
+    }
+
+    #[test]
+    fn newtab_html_embeds_theme_and_engine() {
+        let light = newtab_html(SearchEngine::Google, true);
+        assert!(light.contains("data-theme=\"light\""));
+        assert!(light.contains("__rustBrowserSetTheme(true)"));
+        assert!(light.contains("__rustBrowserSetSearch(\"google\")"));
+        let dark = newtab_html(SearchEngine::DuckDuckGo, false);
+        assert!(dark.contains("data-theme=\"dark\""));
+        assert!(dark.contains("__rustBrowserSetTheme(false)"));
+        assert!(dark.contains("__rustBrowserSetSearch(\"duckduckgo\")"));
     }
 
     #[test]
@@ -1414,5 +1977,6 @@ mod tests {
         let settings = parsed.unwrap_or_default();
         assert_eq!(settings.search_engine, SearchEngine::Google);
         assert!(settings.plugin_states.is_empty());
+        assert_eq!(settings.theme, Theme::Dark);
     }
 }

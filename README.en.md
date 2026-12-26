@@ -2,13 +2,14 @@
 
 # RustBrowser
 
-**A lightweight Windows browser built with Rust and WebView2: tabs, plugins, fullscreen mode and zoom.**
+**A lightweight Windows browser built with Rust and WebView2: tabs, bookmarks, history, plugins, themes and fullscreen mode.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Rust 2024](https://img.shields.io/badge/Rust-2024-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](#requirements)
-[![Version: 1.0.0](https://img.shields.io/badge/version-1.0.0-brightgreen)](CHANGELOG.md)
+[![Version: 1.1.0](https://img.shields.io/badge/version-1.1.0-brightgreen)](CHANGELOG.md)
 [![Open Source](https://img.shields.io/badge/Open%20Source-%E2%9D%A4-red)](#license)
+[![GitHub: onkness0-hub/RustBrowser](https://img.shields.io/badge/GitHub-onkness0--hub%2FRustBrowser-181717?logo=github&logoColor=white)](https://github.com/onkness0-hub/RustBrowser)
 
 [Русский](README.md) · **English**
 
@@ -18,13 +19,14 @@ RustBrowser is an open-source browser for Windows 10/11 written in **Rust** and 
 the system **Microsoft Edge WebView2** runtime. The window is created with
 [`tao`](https://crates.io/crates/tao), web content is rendered with
 [`wry`](https://crates.io/crates/wry), and the entire browser UI (tabs, address bar, window
-controls, settings, plugin manager) is written in HTML/CSS/JS and embedded straight into the
-executable. No external resources, no installer: a single exe, MIT license, open source.
+controls, settings, library, plugin manager) is written in HTML/CSS/JS and embedded straight
+into the executable. No external resources, no installer: a single exe, MIT license, open source.
 
 ## Contents
 
 - [Features](#features)
 - [Quick start](#quick-start)
+- [Library and themes](#library-and-themes)
 - [Plugins](#plugins)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Building from source](#building-from-source)
@@ -40,7 +42,24 @@ executable. No external resources, no installer: a single exe, MIT license, open
 
 - **Tabs** — open (`+`, `Ctrl+T`), close (`×`, middle mouse button, `Ctrl+W`), switch by
   click, `Ctrl+Tab` / `Ctrl+Shift+Tab`, `Ctrl+1…8`, `Ctrl+9` (last tab). Closing the last
-  tab opens a fresh new tab.
+  tab opens a fresh new tab. Right-clicking a tab opens a menu: **Reload**, **Duplicate**,
+  **Close tab**, **Close other tabs**. The last 20 closed web tabs can be reopened with
+  `Ctrl+Shift+T`. See [Tab menu](#tab-menu).
+- **Session restore** — on the next launch the browser reopens the tabs from the previous
+  session (up to 30), the active tab and each tab's zoom level. If nothing was saved, a
+  single new tab opens.
+- **Bookmarks** — the star in the address bar or `Ctrl+D` adds the current page to bookmarks
+  and removes it on a second press. Up to 2000 bookmarks are stored in `bookmarks.json`.
+- **Browsing history** — visited web pages are recorded automatically (up to 1000 entries;
+  revisiting a page moves the entry to the top and refreshes its time and title). Stored
+  only on this computer, in `history.json`.
+- **Library** — the clock button on the toolbar, or `Ctrl+H` (history) / `Ctrl+Shift+O`
+  (bookmarks). It has *History* and *Bookmarks* tabs, search by title and URL, opening in
+  the current or a new tab, deleting single entries and clearing history with a two-click
+  confirmation. See [Library and themes](#library-and-themes).
+- **Themes** — **Dark** (default), **Light** and **System** (follows Windows). Switched in
+  the settings bar, saved to `settings.json` and applied immediately to the browser toolbar,
+  start page, library and plugin manager. See [Themes](#themes).
 - **Address bar** — understands full URLs (`https://…`), bare domains (`example.com`),
   `localhost` and IP addresses (opened over `http://`); anything else is sent to the selected
   search engine. Dangerous schemes such as `javascript:` are never executed and go to search.
@@ -68,9 +87,10 @@ executable. No external resources, no installer: a single exe, MIT license, open
 - **Smooth UI** — short animations for tabs, the settings bar, plugin cards and notices,
   plus a page loading progress bar; all animations respect `prefers-reduced-motion`.
 - **Privacy** — site favicons are fetched from the site itself (`/favicon.ico`), with no
-  third-party services, so browsing history never leaks to them.
+  third-party services; history and bookmarks are stored locally and never sent anywhere.
 - **Data** — cookies, cache and localStorage live in `%LOCALAPPDATA%\RustBrowser\WebView2`;
-  settings are stored in `%LOCALAPPDATA%\RustBrowser\settings.json`.
+  settings live in `%LOCALAPPDATA%\RustBrowser\settings.json`, bookmarks in `bookmarks.json`,
+  history in `history.json` and the session in `session.json` (same folder).
 
 ## Quick start
 
@@ -92,6 +112,85 @@ executable. No external resources, no installer: a single exe, MIT license, open
 
 If no release has been published yet, build it yourself — it takes one command, see
 [Building from source](#building-from-source).
+
+## Library and themes
+
+### History and bookmarks
+
+![RustBrowser library: browsing history](docs/screenshots/library.png)
+
+The library is opened by the clock button on the toolbar (it shows the last used tab) or by
+keyboard shortcuts:
+
+- `Ctrl+H` — library on the *History* tab;
+- `Ctrl+Shift+O` — library on the *Bookmarks* tab.
+
+Inside there are two tabs with counters, search by title and URL, and a list of entries.
+History is grouped by day (Today, Yesterday, date). Entries open:
+
+- a click on a row — in the current tab;
+- `Ctrl`+click, `Shift`+click, middle mouse button or the "Open in new tab" button —
+  in a new tab.
+
+The trash button removes a single entry. "Clear history" wipes the whole history after
+confirmation: the button has to be clicked twice (the confirmation lasts 3.5 seconds).
+The library is closed with `Esc` or the cross button; the clock button on the toolbar closes
+it on a second click. `F11`, `F5` and `F12` also work inside the library. The footer states
+that history and bookmarks are never sent anywhere.
+
+What is stored where (in `%LOCALAPPDATA%\RustBrowser`):
+
+| File | Contents | Limits |
+| --- | --- | --- |
+| `history.json` | visited web pages: URL, title, time | up to 1000 entries; revisiting moves the entry to the top and updates its time and title |
+| `bookmarks.json` | bookmarks: URL, title, time added | up to 2000 bookmarks; one bookmark per URL |
+| `session.json` | tabs of the previous session, active tab, per-tab zoom | up to 30 tabs |
+| `settings.json` | search engine, theme, plugin switch states | — |
+
+- Only web pages (`http://` and `https://`) are recorded in history, after loading finishes.
+  The local new tab page is not recorded.
+- The star in the address bar (or `Ctrl+D` on a page) adds the current web page to bookmarks;
+  a second press removes it. The star is highlighted when the page is bookmarked; it is
+  unavailable on the new tab page.
+- Deleting in the library is irreversible; only clearing the whole history asks for
+  confirmation.
+- There is no private mode: history, bookmarks and the session are written to disk, just
+  like settings.
+
+### Session
+
+When the window closes, the browser saves the open tabs (web URLs, zoom and the active tab)
+to `session.json`. On the next launch they are restored; blank tabs come back as new tabs.
+If nothing was saved, one new tab opens. Closed web tabs are not lost: the last 20 tabs
+(with their URL and zoom) can be reopened with `Ctrl+Shift+T`; repeated presses reopen them
+one by one, starting with the most recently closed one.
+
+### Tab menu
+
+Right-clicking a tab opens the native Windows menu:
+
+- **Reload** — reload the page in that tab;
+- **Duplicate** — open a copy of the tab (same URL and zoom);
+- **Close tab** — close that tab;
+- **Close other tabs** — keep only that tab (disabled when there is only one tab).
+
+### Themes
+
+The settings bar (gear button) lets you choose a theme:
+
+- **Dark** — the default;
+- **Light**;
+- **System** — follows Windows (reads the `AppsUseLightTheme` value; falls back to dark if
+  it cannot be read).
+
+The theme is saved to `settings.json` (`theme`: `dark`, `light`, `system`) and applied
+immediately to the browser toolbar, start page, library and plugin manager. "System" is
+evaluated when selected and at browser startup: if you change the Windows theme while the
+browser is running, restart RustBrowser or select "System" again.
+
+![Settings: search engine and theme](docs/screenshots/settings.png)
+
+![Light theme](docs/screenshots/light.png)
 
 ## Plugins
 
@@ -175,9 +274,13 @@ from the manager, drop a plugin in manually and press "Reload list".
 | --- | --- |
 | `Ctrl+T` | New tab |
 | `Ctrl+W` | Close active tab |
+| `Ctrl+Shift+T` | Reopen the last closed tab (up to 20) |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
 | `Ctrl+1…8`, `Ctrl+9` | Select tab by number / last tab |
 | `Ctrl+L` | Focus the address bar |
+| `Ctrl+D` | Add / remove the current page from bookmarks |
+| `Ctrl+H` | Library: history |
+| `Ctrl+Shift+O` | Library: bookmarks |
 | `Ctrl+R`, `F5` | Reload page |
 | `Alt+←` / `Alt+→` | Back / forward |
 | `F11` | Toggle fullscreen |
@@ -186,6 +289,7 @@ from the manager, drop a plugin in manually and press "Reload list".
 | `F12` | DevTools |
 | `Esc` in the address bar | Restore the current URL |
 | `Esc` in the settings bar | Close settings |
+| `Esc` in the library | Close the library |
 | `Esc` in the plugin manager | Close the manager |
 
 ## Building from source
@@ -193,14 +297,14 @@ from the manager, drop a plugin in manually and press "Reload list".
 You need Rust 1.85+ and the WebView2 Runtime (see [Requirements](#requirements)).
 
 ```powershell
-git clone https://github.com/<owner>/RustBrowser.git
+git clone https://github.com/onkness0-hub/RustBrowser.git
 cd RustBrowser
 
-.\build.ps1 -Test          # unit tests for browser logic (tabs, URL, plugins, zoom, settings)
+.\build.ps1 -Test          # unit tests for browser logic (tabs, URL, plugins, zoom, settings, history, bookmarks, session)
 .\build.ps1 -Release -Run  # release build, copy exe to the project root and launch
 ```
 
-`<owner>` is the repository owner (your GitHub account or whoever owns the fork).
+The project repository is [github.com/onkness0-hub/RustBrowser](https://github.com/onkness0-hub/RustBrowser).
 
 `build.ps1` picks the linker automatically: MSVC if Visual Studio Build Tools are installed,
 otherwise the GNU Rust toolchain + MinGW-w64. After building, the fresh `RustBrowser.exe` is
@@ -239,14 +343,22 @@ RustBrowser/
 ├─ .github/                 CI, release workflow, Dependabot, issue/PR templates
 ├─ assets/
 │  ├─ chrome.html / chrome.css / chrome.js   browser UI (toolbar, settings, plugins, zoom)
+│  ├─ library.html                           library: history and bookmarks (HTML/CSS/JS in one file)
 │  ├─ plugins.html                           plugin manager (HTML/CSS/JS in one file)
 │  ├─ newtab.html                            local start page
 │  └─ content.js                             injected page keyboard shortcuts
 ├─ docs/screenshots/         README screenshots
 ├─ src/
 │  ├─ main.rs                tao event loop, window, WebView2 tabs, IPC, commands,
-│  │                         plugin manager overlay, fullscreen, settings
-│  ├─ tabs.rs                pure tab state (TabStore) and zoom + tests
+│  │                         library and plugin manager overlays, history, bookmarks,
+│  │                         session, themes, fullscreen, settings
+│  ├─ tabs.rs                pure tab state (TabStore), closed-tab stack and zoom + tests
+│  ├─ bookmarks.rs           bookmarks: limit, per-URL dedup, JSON + tests
+│  ├─ history.rs             browsing history: limit, entry refresh, JSON + tests
+│  ├─ session.rs             session save and restore + tests
+│  ├─ storage.rs             JSON data file reading and writing
+│  ├─ menu.rs                native Win32 tab context menu + tests
+│  ├─ theme.rs               dark/light/system theme and Windows theme lookup + tests
 │  ├─ url.rs                 address bar input parsing, Google/DuckDuckGo engines + tests
 │  ├─ zoom.rs                zoom steps and rounding + tests
 │  ├─ plugins.rs             plugin.json parsing, path validation, init script builder,
@@ -254,7 +366,7 @@ RustBrowser/
 │  ├─ dialog.rs              native file/folder pickers (Win32)
 │  └─ icon.rs                procedural 64×64 app icon, drawn in code
 ├─ build.ps1                 build/run/test script with MSVC/GNU auto-detection
-├─ Cargo.toml / Cargo.lock   dependencies and package metadata (version 1.0.0, MIT)
+├─ Cargo.toml / Cargo.lock   dependencies and package metadata (version 1.1.0, MIT)
 ├─ README.md / README.en.md  documentation in Russian and English
 ├─ CHANGELOG.md              change history
 ├─ CONTRIBUTING.md           how to contribute
@@ -264,27 +376,37 @@ RustBrowser/
 ```
 
 - `tao` creates the single window; `wry` creates several child WebViews inside it: one for
-  the browser UI (84 logical px tall), one per tab (the area below the toolbar), and the
-  plugin manager overlay on demand. Inactive tabs are hidden (`set_visible(false)`) but kept
-  alive, so their history and page state survive tab switches. In fullscreen the browser
-  chrome is hidden and the active tab fills the window.
+  the browser UI (84 logical px tall), one per tab (the area below the toolbar), and an
+  overlay on demand above the content area — the library (history and bookmarks) or the
+  plugin manager. Inactive tabs are hidden (`set_visible(false)`) but kept alive, so their
+  history and page state survive tab switches. In fullscreen the browser chrome is hidden
+  and the active tab fills the window.
 - UI and Rust talk over IPC: JS calls `window.ipc.postMessage(JSON.stringify(...))`, and Rust
-  pushes a state snapshot (`tabs`, `active`, `canGoBack`, `loading`, `maximized`, `fullscreen`,
-  `searchEngine`, `zoom`, `pluginsActive`, `pluginsTotal`, `pluginsOpen`) via
+  pushes a state snapshot (`tabs`, `active`, `canGoBack`, `canGoForward`, `loading`,
+  `isNewTab`, `maximized`, `fullscreen`, `searchEngine`, `zoom`, `pluginsActive`,
+  `pluginsTotal`, `pluginsOpen`, `libraryOpen`, `bookmarked`, `theme`, `light`) via
   `window.__rustBrowserState(...)`. The plugin manager receives its own snapshot via
-  `window.__rustBrowserPluginsState(...)`.
+  `window.__rustBrowserPluginsState(...)`, the library via `window.__rbLibraryState(...)`
+  (tab, bookmarks, history, whether the light theme is active).
 - Settings are stored in `%LOCALAPPDATA%\RustBrowser\settings.json` (`search_engine`:
-  `"google"` or `"duckduckgo"`, and `plugin_states`: per-plugin `id` → enabled). Missing or
-  corrupted files fall back to defaults: Google and `enabled` from `plugin.json`. The start
-  page receives the selected engine via `window.__rustBrowserSetSearch(...)`.
+  `"google"` or `"duckduckgo"`, `theme`: `"dark"`, `"light"` or `"system"`, and
+  `plugin_states`: per-plugin `id` → enabled). Missing or corrupted files fall back to
+  defaults: Google, the dark theme and `enabled` from `plugin.json`. The start page receives
+  the selected engine via `window.__rustBrowserSetSearch(...)`, the active search engine via
+  `window.__rustBrowserSetEngine(...)`, and the theme via `window.__rustBrowserSetTheme(...)`;
+  the library and plugin manager receive the theme on creation and through their snapshots.
+- History (`history.json`), bookmarks (`bookmarks.json`) and the session (`session.json`)
+  live next to `settings.json` in `%LOCALAPPDATA%\RustBrowser`. A missing or corrupted file
+  is treated as empty and recreated.
 - The window and taskbar icon is drawn procedurally in `src/icon.rs`; there are no external
   image assets.
-- Tab, URL, zoom, plugin and settings logic is independent of the GUI and covered by unit
-  tests.
+- Tab, URL, zoom, plugin, settings, bookmark, history, session, theme and tab menu logic is
+  independent of the GUI and covered by unit tests.
 
 ## Testing and CI
 
-The project has **52 unit tests**:
+The project has **83 unit tests** (tabs, closed-tab stack, URL and search, zoom, plugins,
+settings, bookmarks, history, session, theme, tab menu):
 
 ```powershell
 .\build.ps1 -Test
@@ -307,8 +429,8 @@ Two GitHub Actions workflows are included:
 2. Commit the changes and push a tag:
 
    ```powershell
-   git tag v1.0.0
-   git push origin v1.0.0
+   git tag v1.1.0
+   git push origin v1.1.0
    ```
 
 3. The **Release** workflow builds the project and publishes a GitHub Release with
@@ -316,10 +438,11 @@ Two GitHub Actions workflows are included:
 
 ## Roadmap
 
-- [ ] Bookmarks and browsing history
+- [x] Bookmarks and browsing history
+- [x] Session restore after restart
+- [x] Dark, light and system themes
 - [ ] Download manager
 - [ ] Private mode
-- [ ] Session restore after restart
 - [ ] Plugin isolation, background scripts and plugin UI
 - [ ] Linux and macOS builds
 

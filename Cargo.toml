@@ -2,12 +2,14 @@
 
 [package]
 name = "RustBrowser"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 authors = ["RustBrowser contributors"]
 description = "Лёгкий браузер на Rust (WebView2): вкладки, поиск Google/DuckDuckGo, плагины, полноэкранный режим и масштаб"
 license = "MIT"
 readme = "README.md"
+repository = "https://github.com/onkness0-hub/RustBrowser"
+homepage = "https://github.com/onkness0-hub/RustBrowser#readme"
 keywords = ["browser", "webview2", "wry", "tao", "windows"]
 categories = ["gui"]
 

@@ -40,11 +40,15 @@
   const settingsBtn = $('settings-btn');
   const pluginsBtn = $('plugins-btn');
   const pluginsCount = $('plugins-count');
+  const libraryBtn = $('library-btn');
+  const bookmarkBtn = $('bookmark-btn');
   const zoomBadge = $('zoom-badge');
   const settingsBar = $('settings-bar');
   const settingsDone = $('settings-done');
   const engineInputs = Array.from(document.querySelectorAll('input[name="search-engine"]'));
   const engineOptions = Array.from(document.querySelectorAll('.engine-option'));
+  const themeInputs = Array.from(document.querySelectorAll('input[name="theme"]'));
+  const themeOptions = Array.from(document.querySelectorAll('.theme-option'));
 
   const ENGINES = {
     google: {
@@ -76,7 +80,11 @@
     zoom: 1,
     pluginsActive: 0,
     pluginsTotal: 0,
-    pluginsOpen: false
+    pluginsOpen: false,
+    libraryOpen: false,
+    bookmarked: false,
+    theme: 'dark',
+    light: false
   };
   let lastActive = null;
   let lastEngine = null;
@@ -247,6 +255,11 @@
       }
     });
 
+    root.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      send({ cmd: 'tab_menu', id });
+    });
+
     closeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       send({ cmd: 'close_tab', id });
@@ -326,7 +339,11 @@
     if (activeChanged && settingsOpen) {
       closeSettings(false);
     }
+    if ((state.pluginsOpen || state.libraryOpen) && settingsOpen) {
+      closeSettings(false);
+    }
     updateEngine();
+    applyTheme();
     const activeTab = currentTab();
 
     for (const [id, t] of tabEls) {
@@ -368,6 +385,14 @@
 
     updateSecurity(activeTab);
 
+    const bookmarkable = !!activeTab && !activeTab.isNewTab && /^(https?|file):/i.test(activeTab.url || '');
+    const bookmarked = bookmarkable && !!state.bookmarked;
+    bookmarkBtn.disabled = !bookmarkable;
+    bookmarkBtn.classList.toggle('active', bookmarked);
+    bookmarkBtn.setAttribute('aria-pressed', bookmarked ? 'true' : 'false');
+    bookmarkBtn.title = bookmarked ? 'Убрать из закладок (Ctrl+D)' : 'Добавить в закладки (Ctrl+D)';
+    bookmarkBtn.setAttribute('aria-label', bookmarkBtn.title);
+
     document.body.classList.toggle('maximized', !!state.maximized);
     winMax.title = state.maximized ? 'Восстановить' : 'Развернуть';
     winMax.setAttribute('aria-label', winMax.title);
@@ -384,6 +409,10 @@
     pluginsCount.hidden = pluginsActive <= 0;
     pluginsCount.textContent = pluginsActive > 9 ? '9+' : String(pluginsActive);
 
+    const libraryOpen = !!state.libraryOpen;
+    libraryBtn.classList.toggle('active', libraryOpen);
+    libraryBtn.setAttribute('aria-pressed', libraryOpen ? 'true' : 'false');
+
     const zoom = typeof state.zoom === 'number' && isFinite(state.zoom) ? state.zoom : 1;
     const percent = Math.round(zoom * 100);
     zoomBadge.hidden = Math.abs(zoom - 1) < 0.005;
@@ -392,6 +421,18 @@
     zoomBadge.setAttribute('aria-label', zoomBadge.title);
 
     lastActive = state.active;
+  }
+
+  function applyTheme() {
+    const light = !!state.light;
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+    const theme = state.theme === 'light' || state.theme === 'system' ? state.theme : 'dark';
+    themeInputs.forEach((input) => {
+      input.checked = input.value === theme;
+    });
+    themeOptions.forEach((option) => {
+      option.classList.toggle('checked', option.dataset.theme === theme);
+    });
   }
 
   function updateEngine() {
@@ -404,7 +445,7 @@
     brandIcon.innerHTML = engine.icon;
     brandText.textContent = engine.short;
     brand.title = 'Поиск: ' + engine.label + ' — настроить';
-    settingsBtn.title = 'Настройки поиска — сейчас ' + engine.label;
+    settingsBtn.title = 'Поиск и тема — поиск: ' + engine.label;
     engineInputs.forEach((input) => {
       input.checked = input.value === engine.id;
     });
@@ -424,6 +465,9 @@
     }
     if (state.pluginsOpen) {
       send({ cmd: 'close_plugins' });
+    }
+    if (state.libraryOpen) {
+      send({ cmd: 'close_library' });
     }
     settingsOpen = true;
     settingsBar.hidden = false;
@@ -507,6 +551,18 @@
     }
     send({ cmd: state.pluginsOpen ? 'close_plugins' : 'open_plugins' });
   });
+  libraryBtn.addEventListener('click', () => {
+    if (settingsOpen) {
+      closeSettings(false);
+    }
+    send({ cmd: state.libraryOpen ? 'close_library' : 'open_library' });
+  });
+  bookmarkBtn.addEventListener('mousedown', (e) => e.preventDefault());
+  bookmarkBtn.addEventListener('click', () => {
+    if (!bookmarkBtn.disabled) {
+      send({ cmd: 'toggle_bookmark' });
+    }
+  });
 
   // ----- настройки поисковой системы -----
 
@@ -523,6 +579,13 @@
     input.addEventListener('change', () => {
       if (input.checked) {
         send({ cmd: 'set_search_engine', engine: input.value });
+      }
+    });
+  });
+  themeInputs.forEach((input) => {
+    input.addEventListener('change', () => {
+      if (input.checked) {
+        send({ cmd: 'set_theme', theme: input.value });
       }
     });
   });
@@ -573,9 +636,19 @@
 
     if (e.ctrlKey && !e.altKey && !e.metaKey) {
       if (e.shiftKey) {
+        const shiftLower = key.toLowerCase();
         if (key === 'Tab') {
           e.preventDefault();
           send({ cmd: 'prev_tab' });
+        } else if (shiftLower === 't') {
+          e.preventDefault();
+          send({ cmd: 'reopen_tab' });
+        } else if (shiftLower === 'o') {
+          e.preventDefault();
+          if (settingsOpen) {
+            closeSettings(false);
+          }
+          send({ cmd: 'open_library', tab: 'bookmarks' });
         }
         return;
       }
@@ -589,6 +662,17 @@
       } else if (lower === 'r') {
         e.preventDefault();
         send({ cmd: 'reload' });
+      } else if (lower === 'd') {
+        e.preventDefault();
+        if (!bookmarkBtn.disabled) {
+          send({ cmd: 'toggle_bookmark' });
+        }
+      } else if (lower === 'h') {
+        e.preventDefault();
+        if (settingsOpen) {
+          closeSettings(false);
+        }
+        send({ cmd: 'open_library', tab: 'history' });
       } else if (lower === 'l') {
         e.preventDefault();
         focusAddress();

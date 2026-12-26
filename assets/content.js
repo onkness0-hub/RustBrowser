@@ -27,9 +27,16 @@
 
     if (e.ctrlKey && !e.altKey && !e.metaKey) {
       if (e.shiftKey) {
+        const lower = key.toLowerCase();
         if (key === 'Tab') {
           e.preventDefault();
           send({ cmd: 'prev_tab' });
+        } else if (lower === 't') {
+          e.preventDefault();
+          send({ cmd: 'reopen_tab' });
+        } else if (lower === 'o') {
+          e.preventDefault();
+          send({ cmd: 'open_library', tab: 'bookmarks' });
         }
         return;
       }
@@ -40,6 +47,12 @@
       } else if (lower === 'w') {
         e.preventDefault();
         send({ cmd: 'close_tab' });
+      } else if (lower === 'd') {
+        e.preventDefault();
+        send({ cmd: 'toggle_bookmark' });
+      } else if (lower === 'h') {
+        e.preventDefault();
+        send({ cmd: 'open_library', tab: 'history' });
       } else if (lower === 'l') {
         e.preventDefault();
         send({ cmd: 'focus_address' });

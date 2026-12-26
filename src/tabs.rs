@@ -31,11 +31,23 @@ pub enum CloseOutcome {
     ReplacedWithNew { new_tab: u64 },
 }
 
+/// Закрытая вкладка, которую можно вернуть через Ctrl+Shift+T.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClosedTab {
+    pub url: String,
+    pub zoom: f64,
+}
+
+/// Сколько закрытых вкладок помнится для повторного открытия.
+pub const MAX_CLOSED_TABS: usize = 20;
+
 #[derive(Debug, Default)]
 pub struct TabStore {
     tabs: Vec<TabMeta>,
     active: Option<u64>,
     next_id: u64,
+    /// Стек недавно закрытых веб-вкладок (последняя — в конце).
+    closed: Vec<ClosedTab>,
 }
 
 impl TabStore {
@@ -44,6 +56,7 @@ impl TabStore {
             tabs: Vec::new(),
             active: None,
             next_id: 1,
+            closed: Vec::new(),
         }
     }
 
@@ -72,8 +85,19 @@ impl TabStore {
     ///
     /// `url = None` — внутренняя стартовая страница, `Some(url)` — сразу веб-адрес.
     pub fn open_new_tab(&mut self, url: Option<&str>) -> u64 {
+        self.open_with_zoom(url, 1.0)
+    }
+
+    /// Открывает вкладку с заданным масштабом (используется при восстановлении
+    /// сеанса и дублировании вкладки). Некорректный масштаб заменяется на 100%.
+    pub fn open_with_zoom(&mut self, url: Option<&str>, zoom: f64) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
+        let zoom = if zoom.is_finite() && zoom > 0.0 {
+            zoom
+        } else {
+            1.0
+        };
         let tab = match url {
             Some(url) => TabMeta {
                 id,
@@ -81,7 +105,7 @@ impl TabStore {
                 url: url.to_string(),
                 is_new_tab: false,
                 loading: true,
-                zoom: 1.0,
+                zoom,
             },
             None => TabMeta {
                 id,
@@ -95,6 +119,45 @@ impl TabStore {
         self.tabs.push(tab);
         self.active = Some(id);
         id
+    }
+
+    /// Достаёт последнюю закрытую веб-вкладку (для Ctrl+Shift+T).
+    pub fn take_closed(&mut self) -> Option<ClosedTab> {
+        self.closed.pop()
+    }
+
+    /// Убирает вкладку из списка, не создавая замену и не запоминая её
+    /// в стеке закрытых (нужно, если WebView вкладки не удалось создать).
+    pub fn discard(&mut self, id: u64) {
+        let Some(pos) = self.tabs.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        self.tabs.remove(pos);
+        if self.active == Some(id) {
+            self.active = self
+                .tabs
+                .get(pos)
+                .or_else(|| self.tabs.last())
+                .map(|tab| tab.id);
+        }
+    }
+
+    /// Закрывает все вкладки, кроме `keep`. Возвращает id закрытых вкладок.
+    pub fn close_others(&mut self, keep: u64) -> Vec<u64> {
+        if self.get(keep).is_none() {
+            return Vec::new();
+        }
+        let ids: Vec<u64> = self
+            .tabs
+            .iter()
+            .filter(|tab| tab.id != keep)
+            .map(|tab| tab.id)
+            .collect();
+        for id in &ids {
+            self.close(*id);
+        }
+        self.active = Some(keep);
+        ids
     }
 
     /// Переключает активную вкладку. Возвращает `true`, если активная вкладка изменилась.
@@ -149,7 +212,16 @@ impl TabStore {
             return CloseOutcome::NotFound;
         };
         let was_active = self.active == Some(id);
-        self.tabs.remove(pos);
+        let closed = self.tabs.remove(pos);
+        if !closed.is_new_tab && is_web_url(&closed.url) {
+            self.closed.push(ClosedTab {
+                url: closed.url,
+                zoom: closed.zoom,
+            });
+            if self.closed.len() > MAX_CLOSED_TABS {
+                self.closed.remove(0);
+            }
+        }
 
         if self.tabs.is_empty() {
             let new_tab = self.open_new_tab(None);
@@ -561,5 +633,106 @@ mod tests {
         let b = store.open_new_tab(None);
         assert_eq!(store.get(b).unwrap().zoom, 1.0);
         assert_eq!(store.get(a).unwrap().zoom, 1.25);
+    }
+
+    #[test]
+    fn open_with_zoom_applies_valid_zoom_only() {
+        let mut store = TabStore::new();
+        let a = store.open_with_zoom(Some("https://example.com"), 1.5);
+        assert_eq!(store.get(a).unwrap().zoom, 1.5);
+        let b = store.open_with_zoom(None, 2.0);
+        assert_eq!(store.get(b).unwrap().zoom, 1.0);
+        let c = store.open_with_zoom(Some("https://example.org"), f64::NAN);
+        assert_eq!(store.get(c).unwrap().zoom, 1.0);
+    }
+
+    #[test]
+    fn closed_web_tabs_are_remembered_for_reopen() {
+        let mut store = TabStore::new();
+        let a = store.open_new_tab(Some("https://example.com/"));
+        store.set_zoom(a, 1.25);
+        let b = store.open_new_tab(Some("https://rust-lang.org/"));
+        store.close(b);
+        store.close(a);
+        assert!(store.tabs().is_empty() || store.tabs().iter().all(|t| t.is_new_tab));
+
+        let last = store.take_closed().expect("последняя закрытая");
+        assert_eq!(last.url, "https://example.com/");
+        assert_eq!(last.zoom, 1.25);
+        let prev = store.take_closed().expect("предыдущая закрытая");
+        assert_eq!(prev.url, "https://rust-lang.org/");
+        assert_eq!(prev.zoom, 1.0);
+        assert_eq!(store.take_closed(), None);
+    }
+
+    #[test]
+    fn closing_new_tab_is_not_remembered() {
+        let mut store = TabStore::new();
+        let a = store.open_new_tab(None);
+        store.close(a);
+        assert_eq!(store.take_closed(), None);
+    }
+
+    #[test]
+    fn closed_stack_is_limited() {
+        let mut store = TabStore::new();
+        for index in 0..(MAX_CLOSED_TABS + 5) {
+            let id = store.open_new_tab(Some(&format!("https://site{index}.example/")));
+            store.close(id);
+        }
+        let mut count = 0;
+        let mut first = None;
+        while let Some(tab) = store.take_closed() {
+            if count == 0 {
+                first = Some(tab.url);
+            }
+            count += 1;
+        }
+        assert_eq!(count, MAX_CLOSED_TABS);
+        assert_eq!(
+            first.as_deref(),
+            Some(format!("https://site{}.example/", MAX_CLOSED_TABS + 4).as_str())
+        );
+    }
+
+    #[test]
+    fn close_others_keeps_only_requested_tab() {
+        let mut store = TabStore::new();
+        let a = store.open_new_tab(Some("https://a.example/"));
+        let b = store.open_new_tab(Some("https://b.example/"));
+        let c = store.open_new_tab(Some("https://c.example/"));
+        let removed = store.close_others(b);
+        assert_eq!(removed, vec![a, c]);
+        assert_eq!(
+            store.tabs().iter().map(|t| t.id).collect::<Vec<_>>(),
+            vec![b]
+        );
+        assert_eq!(store.active_id(), Some(b));
+        // Закрытые «другие» вкладки можно вернуть по одной.
+        assert_eq!(
+            store.take_closed().map(|t| t.url),
+            Some("https://c.example/".to_string())
+        );
+        assert_eq!(
+            store.take_closed().map(|t| t.url),
+            Some("https://a.example/".to_string())
+        );
+        assert!(store.close_others(999).is_empty());
+        assert_eq!(store.active_id(), Some(b));
+    }
+
+    #[test]
+    fn discard_removes_tab_without_replacement() {
+        let mut store = TabStore::new();
+        let a = store.open_new_tab(Some("https://a.example/"));
+        let b = store.open_new_tab(Some("https://b.example/"));
+        store.discard(b);
+        assert!(store.get(b).is_none());
+        assert_eq!(store.active_id(), Some(a));
+        assert_eq!(store.tabs().len(), 1);
+        store.discard(a);
+        assert!(store.tabs().is_empty());
+        assert_eq!(store.active_id(), None);
+        store.discard(999);
     }
 }
