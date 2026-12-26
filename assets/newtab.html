@@ -1,0 +1,394 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="ru" data-engine="google">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Новая вкладка</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --yellow: #f6c344;
+    --orange: #de5833;
+    --btn-top: #ee7a55;
+    --ring: rgba(246, 195, 68, 0.13);
+    --text: #e9ecf2;
+    --muted: #99a2b3;
+    --panel: #1d222b;
+    --line: #333b49;
+  }
+
+  html[data-engine="google"] {
+    --yellow: #8ab4f8;
+    --orange: #4285f4;
+    --btn-top: #6ba4ff;
+    --ring: rgba(66, 133, 244, 0.17);
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    margin: 0;
+    min-height: 100%;
+  }
+
+  body {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background:
+      radial-gradient(900px 480px at 50% -8%, #2f3746 0%, rgba(47, 55, 70, 0) 70%),
+      radial-gradient(700px 420px at 88% 108%, rgba(222, 88, 51, 0.14) 0%, rgba(222, 88, 51, 0) 70%),
+      linear-gradient(180deg, #1a1e26 0%, #14171d 100%);
+    color: var(--text);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+
+  html[data-engine="google"] body {
+    background:
+      radial-gradient(900px 480px at 50% -8%, #2c3b52 0%, rgba(44, 59, 82, 0) 70%),
+      radial-gradient(700px 420px at 88% 108%, rgba(66, 133, 244, 0.16) 0%, rgba(66, 133, 244, 0) 70%),
+      linear-gradient(180deg, #1a1e26 0%, #14171d 100%);
+  }
+
+  .page {
+    width: min(720px, 88vw);
+    padding: 44px 0 28px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+
+  .page > * {
+    animation: rise-in 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+
+  .page > *:nth-child(2) {
+    animation-delay: 0.04s;
+  }
+
+  .page > *:nth-child(3) {
+    animation-delay: 0.08s;
+  }
+
+  .page > *:nth-child(4) {
+    animation-delay: 0.12s;
+  }
+
+  .page > *:nth-child(5) {
+    animation-delay: 0.16s;
+  }
+
+  .logo {
+    width: 92px;
+    height: 92px;
+    display: grid;
+    place-items: center;
+    border-radius: 28px;
+    background: rgba(246, 195, 68, 0.09);
+    border: 1px solid rgba(246, 195, 68, 0.18);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+
+  html[data-engine="google"] .logo {
+    background: rgba(66, 133, 244, 0.1);
+    border-color: rgba(66, 133, 244, 0.24);
+  }
+
+  .logo svg {
+    width: 68px;
+    height: 68px;
+    display: block;
+  }
+
+  h1 {
+    margin: 18px 0 6px;
+    font-size: 34px;
+    font-weight: 650;
+    letter-spacing: -0.6px;
+  }
+
+  h1 span {
+    color: var(--yellow);
+  }
+
+  .tagline {
+    margin: 0 0 28px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+
+  form.search {
+    width: 100%;
+    height: 54px;
+    padding: 0 8px 0 18px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-radius: 27px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+
+  form.search:focus-within {
+    border-color: var(--yellow);
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45), 0 0 0 4px var(--ring);
+  }
+
+  .search-ico {
+    flex: 0 0 20px;
+    color: var(--muted);
+  }
+
+  form.search input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 17px;
+  }
+
+  form.search input::placeholder {
+    color: #7b8597;
+  }
+
+  form.search button {
+    flex: 0 0 auto;
+    height: 38px;
+    padding: 0 22px;
+    border: 0;
+    border-radius: 19px;
+    background: linear-gradient(180deg, var(--btn-top), var(--orange));
+    color: #fff;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  form.search button:hover {
+    filter: brightness(1.08);
+  }
+
+  .tiles {
+    width: 100%;
+    margin-top: 34px;
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 12px;
+  }
+
+  .tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 9px;
+    padding: 14px 6px 12px;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.055);
+    background: rgba(255, 255, 255, 0.035);
+    color: #cdd4df;
+    font-size: 12.5px;
+    text-decoration: none;
+    transition: transform 0.12s, background 0.12s, color 0.12s;
+  }
+
+  .tile:hover {
+    transform: translateY(-2px);
+    background: rgba(255, 255, 255, 0.085);
+    color: #fff;
+  }
+
+  .tile:active {
+    transform: translateY(0) scale(0.97);
+  }
+
+  .tile-ico {
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    border-radius: 11px;
+    background: var(--c, #3b82f6);
+    color: #fff;
+    font-size: 16px;
+    font-weight: 700;
+  }
+
+  footer {
+    margin-top: 40px;
+    color: #6d7688;
+    font-size: 12px;
+  }
+
+  kbd {
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid #363e4c;
+    background: #262c36;
+    color: #b9c1cf;
+    font: inherit;
+    font-size: 11px;
+  }
+
+  @media (max-width: 660px) {
+    .tiles {
+      grid-template-columns: repeat(3, 1fr);
+    }
+
+    h1 {
+      font-size: 28px;
+    }
+  }
+
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-delay: 0ms !important;
+      transition-duration: 0.001ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <div class="logo" id="logo" aria-hidden="true">
+    <svg viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"></path>
+      <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 18.9 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"></path>
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"></path>
+      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 40.2 44 35 44 24c0-1.3-.1-2.4-.4-3.5z"></path>
+    </svg>
+  </div>
+
+  <h1>RustBrowser</h1>
+  <p class="tagline" id="tagline">Быстрый браузер на Rust с поиском Google (Chrome)</p>
+
+  <form class="search" id="search-form" action="https://www.google.com/search" method="get" autocomplete="off">
+    <svg class="search-ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="7"></circle>
+      <path d="M20 20l-4-4"></path>
+    </svg>
+    <input id="q" name="q" type="text" placeholder="Поиск в Google или введите запрос" spellcheck="false" autocomplete="off" aria-label="Поиск в Google или введите запрос">
+    <button type="submit">Найти</button>
+  </form>
+
+  <section class="tiles" aria-label="Быстрые ссылки">
+    <a class="tile" id="engine-tile" href="https://www.google.com" title="Открыть Google">
+      <span class="tile-ico" id="engine-tile-ico" style="--c:#4285F4">G</span>
+      <span id="engine-tile-name">Google</span>
+    </a>
+    <a class="tile" href="https://www.youtube.com">
+      <span class="tile-ico" style="--c:#e5484d">Y</span>
+      <span>YouTube</span>
+    </a>
+    <a class="tile" href="https://github.com">
+      <span class="tile-ico" style="--c:#57606a">G</span>
+      <span>GitHub</span>
+    </a>
+    <a class="tile" href="https://ru.wikipedia.org">
+      <span class="tile-ico" style="--c:#3b6fb6">W</span>
+      <span>Wikipedia</span>
+    </a>
+    <a class="tile" href="https://web.telegram.org">
+      <span class="tile-ico" style="--c:#2aabee">T</span>
+      <span>Telegram</span>
+    </a>
+    <a class="tile" href="https://www.reddit.com">
+      <span class="tile-ico" style="--c:#ff4500">R</span>
+      <span>Reddit</span>
+    </a>
+  </section>
+
+  <footer>
+    <kbd>Ctrl</kbd>+<kbd>T</kbd> новая вкладка &nbsp;·&nbsp;
+    <kbd>Ctrl</kbd>+<kbd>L</kbd> адресная строка &nbsp;·&nbsp;
+    <kbd>F11</kbd> полный экран &nbsp;·&nbsp;
+    <span title="RustBrowser 1.0.0 · открытый исходный код · лицензия MIT">Open Source · MIT</span>
+  </footer>
+</main>
+<script>
+(() => {
+  'use strict';
+
+  const LOGO_GOOGLE = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"></path><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 18.9 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"></path><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"></path><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 40.2 44 35 44 24c0-1.3-.1-2.4-.4-3.5z"></path></svg>';
+  const LOGO_DUCK = '<svg viewBox="0 0 96 96" aria-hidden="true"><path d="M52 70c14 4 26 2 34-6-4 14-18 22-34 20-9-1-17-6-22-14z" fill="#f6c344" opacity=".5"></path><circle cx="50" cy="40" r="24" fill="#f6c344"></circle><path d="M46 18c-1-7 5-12 12-11-3 3-3 7-1 11z" fill="#f6c344"></path><path d="M30 40c-10-2-20-3-25 2-2 2 0 5 4 5 8 1 16 0 23-2z" fill="#de5833"></path><path d="M31 45c-8 2-15 3-20 2 3 4 9 5 16 4z" fill="#c74a29" opacity=".55"></path><circle cx="52" cy="34" r="4.2" fill="#1a1d24"></circle><circle cx="53.4" cy="32.6" r="1.3" fill="#fff"></circle><circle cx="62" cy="46" r="5" fill="#ff8f6b" opacity=".35"></circle></svg>';
+
+  const ENGINES = {
+    google: {
+      label: 'Google (Chrome)',
+      action: 'https://www.google.com/search',
+      placeholder: 'Поиск в Google или введите запрос',
+      tagline: 'Быстрый браузер на Rust с поиском Google (Chrome)',
+      logo: LOGO_GOOGLE,
+      tileHref: 'https://www.google.com',
+      tileTitle: 'Открыть Google',
+      tileLetter: 'G',
+      tileColor: '#4285F4',
+      tileName: 'Google'
+    },
+    duckduckgo: {
+      label: 'DuckDuckGo',
+      action: 'https://duckduckgo.com/',
+      placeholder: 'Поиск в DuckDuckGo или введите запрос',
+      tagline: 'Быстрый браузер на Rust с поиском DuckDuckGo',
+      logo: LOGO_DUCK,
+      tileHref: 'https://duckduckgo.com',
+      tileTitle: 'Открыть DuckDuckGo',
+      tileLetter: 'D',
+      tileColor: '#de5833',
+      tileName: 'DuckDuckGo'
+    }
+  };
+
+  const form = document.getElementById('search-form');
+  const input = document.getElementById('q');
+  const logo = document.getElementById('logo');
+  const tagline = document.getElementById('tagline');
+  const tile = document.getElementById('engine-tile');
+  const tileIco = document.getElementById('engine-tile-ico');
+  const tileName = document.getElementById('engine-tile-name');
+
+  window.__rustBrowserSetSearch = (id) => {
+    const key = id === 'duckduckgo' ? 'duckduckgo' : 'google';
+    const engine = ENGINES[key];
+    document.documentElement.dataset.engine = key;
+    form.action = engine.action;
+    input.placeholder = engine.placeholder;
+    input.setAttribute('aria-label', engine.placeholder);
+    tagline.textContent = engine.tagline;
+    logo.innerHTML = engine.logo;
+    tile.href = engine.tileHref;
+    tile.title = engine.tileTitle;
+    tileIco.textContent = engine.tileLetter;
+    tileIco.style.setProperty('--c', engine.tileColor);
+    tileName.textContent = engine.tileName;
+  };
+})();
+</script>
+</body>
+</html>

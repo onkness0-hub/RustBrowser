@@ -1,0 +1,1071 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Плагины — RustBrowser</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #14171d;
+    --bg-soft: #191d25;
+    --panel: #1c212b;
+    --panel-hover: #202632;
+    --line: #2c3341;
+    --line-soft: rgba(255, 255, 255, 0.07);
+    --text: #e9ecf2;
+    --muted: #96a0b2;
+    --muted-2: #6f7a8d;
+    --yellow: #f6c344;
+    --orange: #de5833;
+    --blue: #6ba4ff;
+    --green: #5bc47f;
+    --red: #ff7373;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    overflow: hidden;
+    background:
+      radial-gradient(820px 420px at 14% -12%, rgba(66, 133, 244, 0.16) 0%, rgba(66, 133, 244, 0) 70%),
+      radial-gradient(640px 360px at 100% 112%, rgba(246, 195, 68, 0.09) 0%, rgba(246, 195, 68, 0) 70%),
+      linear-gradient(180deg, #171b22 0%, var(--bg) 55%, #11141a 100%);
+    color: var(--text);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    font-size: 13.5px;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  button {
+    border: 0;
+    margin: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  button:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  svg {
+    display: block;
+    flex: 0 0 auto;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    width: min(1060px, calc(100% - 48px));
+    height: 100%;
+    margin: 0 auto;
+  }
+
+  /* ---------- шапка ---------- */
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 26px 0 18px;
+    flex: 0 0 auto;
+  }
+
+  .title {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .logo {
+    width: 46px;
+    height: 46px;
+    flex: 0 0 46px;
+    display: grid;
+    place-items: center;
+    border-radius: 14px;
+    border: 1px solid rgba(246, 195, 68, 0.28);
+    background: linear-gradient(145deg, rgba(246, 195, 68, 0.2), rgba(222, 88, 51, 0.12));
+    color: var(--yellow);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 24px;
+    line-height: 1.15;
+    font-weight: 650;
+    letter-spacing: -0.4px;
+  }
+
+  .summary {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 12.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .head-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 38px;
+    padding: 0 15px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: rgba(255, 255, 255, 0.045);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 550;
+    white-space: nowrap;
+    transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease, filter 0.14s ease;
+  }
+
+  .btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.085);
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .btn.primary {
+    border-color: rgba(246, 195, 68, 0.55);
+    background: linear-gradient(180deg, #ffd35c, var(--yellow));
+    color: #1a1d24;
+    font-weight: 650;
+    box-shadow: 0 8px 20px rgba(246, 195, 68, 0.16);
+  }
+
+  .btn.primary:hover:not(:disabled) {
+    background: linear-gradient(180deg, #ffdb75, #f8ca50);
+    border-color: rgba(246, 195, 68, 0.8);
+    filter: none;
+  }
+
+  .icon-btn {
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    color: var(--muted);
+    transition: background 0.14s ease, color 0.14s ease, transform 0.1s ease;
+  }
+
+  .icon-btn:hover {
+    background: rgba(255, 255, 255, 0.075);
+    color: var(--text);
+  }
+
+  .icon-btn:active {
+    transform: scale(0.94);
+  }
+
+  .icon-btn.close:hover {
+    background: rgba(255, 107, 107, 0.16);
+    color: #ff9a9a;
+  }
+
+  /* ---------- уведомление ---------- */
+
+  .notice {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 0 0 14px;
+    padding: 11px 14px;
+    border: 1px solid rgba(91, 196, 127, 0.3);
+    border-radius: 12px;
+    background: rgba(91, 196, 127, 0.1);
+    color: #c9f4d7;
+    font-size: 12.5px;
+    line-height: 1.45;
+    user-select: text;
+    -webkit-user-select: text;
+    animation: notice-in 0.2s ease-out both;
+  }
+
+  .notice.error {
+    border-color: rgba(255, 115, 115, 0.34);
+    background: rgba(255, 115, 115, 0.1);
+    color: #ffd0d0;
+  }
+
+  .notice svg {
+    margin-top: 1px;
+  }
+
+  /* ---------- содержимое ---------- */
+
+  .content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 2px 4px 20px;
+    scrollbar-width: thin;
+    scrollbar-color: #3b4454 transparent;
+  }
+
+  .content::-webkit-scrollbar {
+    width: 9px;
+  }
+
+  .content::-webkit-scrollbar-thumb {
+    border-radius: 9px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    background-color: #3b4454;
+  }
+
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .card {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 16px 16px 16px 15px;
+    border: 1px solid var(--line-soft);
+    border-radius: 15px;
+    background: linear-gradient(180deg, rgba(31, 37, 48, 0.92), rgba(26, 31, 41, 0.92));
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.14);
+    animation: card-in 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation-delay: var(--delay, 0ms);
+    transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+  }
+
+  .card:hover {
+    border-color: rgba(255, 255, 255, 0.12);
+    background: linear-gradient(180deg, rgba(34, 40, 52, 0.95), rgba(27, 32, 43, 0.95));
+  }
+
+  .card.has-error {
+    border-color: rgba(255, 115, 115, 0.24);
+  }
+
+  .card-icon {
+    width: 42px;
+    height: 42px;
+    flex: 0 0 42px;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+    background: var(--icon-bg, #2d5bd1);
+    color: #fff;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 14px rgba(0, 0, 0, 0.22);
+  }
+
+  .card-icon.error {
+    background: rgba(255, 115, 115, 0.16);
+    color: var(--red);
+    box-shadow: none;
+  }
+
+  .card-main {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-height: 22px;
+  }
+
+  .card-head h2 {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 650;
+    letter-spacing: -0.1px;
+    overflow-wrap: anywhere;
+  }
+
+  .ver {
+    padding: 2px 7px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .status {
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 650;
+    line-height: 1.35;
+  }
+
+  .status.on {
+    background: rgba(91, 196, 127, 0.14);
+    color: #87dca5;
+  }
+
+  .status.off {
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--muted);
+  }
+
+  .status.error {
+    background: rgba(255, 115, 115, 0.14);
+    color: #ff9c9c;
+  }
+
+  .desc {
+    margin: 5px 0 0;
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .desc.empty-desc {
+    color: var(--muted-2);
+    font-style: italic;
+  }
+
+  .plugin-id {
+    display: inline-block;
+    margin-top: 7px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.22);
+    color: #8f9bb0;
+    font-family: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+    font-size: 11px;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .card-error {
+    display: flex;
+    gap: 7px;
+    margin-top: 9px;
+    padding: 8px 10px;
+    border: 1px solid rgba(255, 115, 115, 0.22);
+    border-radius: 9px;
+    background: rgba(255, 115, 115, 0.08);
+    color: #ffc2c2;
+    font-size: 12px;
+    line-height: 1.45;
+    user-select: text;
+    -webkit-user-select: text;
+    overflow-wrap: anywhere;
+  }
+
+  .card-actions {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-top: 3px;
+  }
+
+  .switch {
+    position: relative;
+    display: inline-block;
+    width: 42px;
+    height: 24px;
+    flex: 0 0 42px;
+    cursor: pointer;
+  }
+
+  .switch input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .slider {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: #363e4d;
+    transition: background 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .slider::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #dfe5ef;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+    transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.18s ease;
+  }
+
+  .switch input:checked + .slider {
+    background: var(--yellow);
+  }
+
+  .switch input:checked + .slider::after {
+    transform: translateX(18px);
+    background: #1a1d24;
+  }
+
+  .switch input:focus-visible + .slider {
+    box-shadow: 0 0 0 3px rgba(246, 195, 68, 0.28);
+  }
+
+  .switch.disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .remove-btn {
+    height: 30px;
+    padding: 0 11px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+
+  .remove-btn:hover {
+    background: rgba(255, 115, 115, 0.1);
+    color: #ff9f9f;
+  }
+
+  .remove-btn.confirm {
+    border-color: rgba(255, 115, 115, 0.45);
+    background: rgba(255, 115, 115, 0.16);
+    color: #ffb3b3;
+  }
+
+  /* ---------- пустое состояние ---------- */
+
+  .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    margin: 12px auto 0;
+    padding: 42px 28px 38px;
+    max-width: 660px;
+    border: 1px dashed #333c4d;
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.02);
+    animation: card-in 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+
+  .empty-art {
+    width: 74px;
+    height: 74px;
+    display: grid;
+    place-items: center;
+    margin-bottom: 16px;
+    border-radius: 22px;
+    border: 1px solid rgba(246, 195, 68, 0.22);
+    background: radial-gradient(circle at 30% 25%, rgba(246, 195, 68, 0.22), rgba(246, 195, 68, 0.04));
+    color: var(--yellow);
+  }
+
+  .empty h2 {
+    margin: 0 0 8px;
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -0.2px;
+  }
+
+  .empty p {
+    margin: 0 0 20px;
+    max-width: 470px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 9px;
+  }
+
+  .hint-box {
+    margin-top: 20px;
+    padding: 12px 14px;
+    width: 100%;
+    max-width: 520px;
+    border: 1px solid var(--line-soft);
+    border-radius: 11px;
+    background: rgba(0, 0, 0, 0.16);
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.55;
+    text-align: left;
+  }
+
+  .hint-box code {
+    color: #cbd4e3;
+    font-family: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+    font-size: 11.5px;
+  }
+
+  /* ---------- подвал ---------- */
+
+  footer {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 13px 0 17px;
+    border-top: 1px solid var(--line-soft);
+    color: var(--muted-2);
+    font-size: 11.5px;
+  }
+
+  .dir-line {
+    min-width: 0;
+    flex: 1 1 260px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .dir-line code {
+    color: #98a4b8;
+    font-family: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .foot-links {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+  }
+
+  .link-btn {
+    padding: 6px 9px;
+    border-radius: 8px;
+    color: var(--muted);
+    font-size: 11.5px;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+
+  .link-btn:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text);
+  }
+
+  .oss-note {
+    padding: 0 8px;
+    color: var(--muted-2);
+    font-size: 11px;
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  @keyframes card-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes notice-in {
+    from {
+      opacity: 0;
+      transform: translateY(-5px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (max-width: 760px) {
+    .wrap {
+      width: calc(100% - 28px);
+    }
+
+    header {
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 18px 0 14px;
+    }
+
+    .head-actions {
+      width: 100%;
+      flex-wrap: wrap;
+    }
+
+    .head-actions .btn {
+      flex: 1 1 auto;
+    }
+
+    .card {
+      flex-wrap: wrap;
+    }
+
+    .card-actions {
+      width: 100%;
+      justify-content: flex-end;
+      padding-top: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-delay: 0ms !important;
+      transition-duration: 0.001ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="title">
+      <div class="logo" aria-hidden="true">
+        <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14.5 3.5a2.5 2.5 0 0 1 5 0V6h1.75A2.25 2.25 0 0 1 23.5 8.25v3.5A2.25 2.25 0 0 1 21.25 14H19.5v1.5a2.5 2.5 0 0 1-5 0V14h-5v1.75A2.25 2.25 0 0 1 7.25 18H4.5a2.5 2.5 0 0 1-2.5-2.5v-3A2.5 2.5 0 0 1 4.5 10h.75V7.75A2.25 2.25 0 0 1 7.5 5.5h7z" transform="scale(0.88) translate(1.5 1.5)"></path>
+        </svg>
+      </div>
+      <div style="min-width: 0">
+        <h1>Плагины</h1>
+        <p class="summary" id="summary">Загрузка…</p>
+      </div>
+    </div>
+    <div class="head-actions">
+      <button class="btn primary" id="install-zip" type="button" title="Установить плагин из ZIP-архива">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 4v11"></path><path d="M7.5 10.5L12 15l4.5-4.5"></path><path d="M4 19h16"></path>
+        </svg>
+        Установить из ZIP
+      </button>
+      <button class="btn" id="install-folder" type="button" title="Установить плагин из папки с plugin.json">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+        </svg>
+        Из папки
+      </button>
+      <button class="icon-btn" id="open-dir" type="button" title="Открыть папку плагинов в проводнике" aria-label="Открыть папку плагинов">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><path d="M12 11v5M9.5 13.5L12 11l2.5 2.5"></path>
+        </svg>
+      </button>
+      <button class="icon-btn close" id="close" type="button" title="Закрыть (Esc)" aria-label="Закрыть">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18"></path>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="notice" id="notice" role="status" hidden>
+    <svg id="notice-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9"></circle><path d="M8.5 12.2l2.3 2.3 4.7-4.8"></path>
+    </svg>
+    <span id="notice-text"></span>
+  </div>
+
+  <main class="content" id="content">
+    <div class="empty" id="empty" hidden>
+      <div class="empty-art" aria-hidden="true">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14.5 3.5a2.5 2.5 0 0 1 5 0V6h1.75A2.25 2.25 0 0 1 23.5 8.25v3.5A2.25 2.25 0 0 1 21.25 14H19.5v1.5a2.5 2.5 0 0 1-5 0V14h-5v1.75A2.25 2.25 0 0 1 7.25 18H4.5a2.5 2.5 0 0 1-2.5-2.5v-3A2.5 2.5 0 0 1 4.5 10h.75V7.75A2.25 2.25 0 0 1 7.5 5.5h7z" transform="scale(0.88) translate(1.5 1.5)"></path>
+        </svg>
+      </div>
+      <h2>Пока нет ни одного плагина</h2>
+      <p>Плагин добавляет на страницы свой JavaScript и CSS. Установите готовый ZIP-архив, папку с <b>plugin.json</b> или создайте пример, чтобы посмотреть, как это работает.</p>
+      <div class="empty-actions">
+        <button class="btn primary" id="empty-install-zip" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 4v11"></path><path d="M7.5 10.5L12 15l4.5-4.5"></path><path d="M4 19h16"></path>
+          </svg>
+          Установить из ZIP
+        </button>
+        <button class="btn" id="empty-sample" type="button">Создать пример</button>
+        <button class="btn" id="empty-open-dir" type="button">Открыть папку плагинов</button>
+      </div>
+      <div class="hint-box">
+        Внутри архива или папки должен быть файл <code>plugin.json</code> с полями
+        <code>id</code>, <code>name</code>, <code>script</code> и необязательными
+        <code>styles</code>, <code>description</code>, <code>version</code>.
+      </div>
+    </div>
+    <div class="list" id="list" hidden></div>
+  </main>
+
+  <footer>
+    <div class="dir-line" title="Папка плагинов">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto">
+        <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+      </svg>
+      <span>Папка плагинов:</span>
+      <code id="dir">—</code>
+    </div>
+    <div class="foot-links">
+      <span class="oss-note" title="RustBrowser 1.0.0 · открытый исходный код · лицензия MIT">Open Source · MIT</span>
+      <button class="link-btn" id="sample" type="button" title="Создать демонстрационный плагин hello">Создать пример</button>
+      <button class="link-btn" id="reload" type="button" title="Перечитать плагины с диска">Обновить список</button>
+    </div>
+  </footer>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const send = (msg) => {
+    try {
+      window.ipc.postMessage(JSON.stringify(msg));
+    } catch (_) {
+      // IPC ещё не готов — ничего страшного.
+    }
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const listEl = $('list');
+  const emptyEl = $('empty');
+  const summaryEl = $('summary');
+  const dirEl = $('dir');
+  const noticeEl = $('notice');
+  const noticeText = $('notice-text');
+  const noticeIco = $('notice-ico');
+
+  const ICON_PUZZLE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 3.5a2.5 2.5 0 0 1 5 0V6h1.75A2.25 2.25 0 0 1 23.5 8.25v3.5A2.25 2.25 0 0 1 21.25 14H19.5v1.5a2.5 2.5 0 0 1-5 0V14h-5v1.75A2.25 2.25 0 0 1 7.25 18H4.5a2.5 2.5 0 0 1-2.5-2.5v-3A2.5 2.5 0 0 1 4.5 10h.75V7.75A2.25 2.25 0 0 1 7.5 5.5h7z" transform="scale(0.88) translate(1.5 1.5)"></path></svg>';
+  const ICON_WARN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3z"></path><path d="M12 10v4.5M12 17.5v.2"></path></svg>';
+  const ICON_OK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8.5 12.2l2.3 2.3 4.7-4.8"></path></svg>';
+  const ICON_ERR = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.5v5.5M12 16.3v.2"></path></svg>';
+
+  let state = { type: 'plugins', plugins: [], dir: '', notice: null };
+  let lastNoticeNonce = 0;
+  let noticeTimer = 0;
+  let pendingRemove = null;
+  let pendingTimer = 0;
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function colorFor(text) {
+    let hash = 0;
+    for (let i = 0; i < text.length; i++) {
+      hash = (hash * 31 + text.charCodeAt(i)) | 0;
+    }
+    const hue = Math.abs(hash) % 360;
+    return 'hsl(' + hue + ' 48% 38%)';
+  }
+
+  function initialFor(plugin) {
+    const source = (plugin.name || plugin.id || '?').trim();
+    return source.charAt(0).toUpperCase() || '?';
+  }
+
+  function showNotice(notice) {
+    if (!notice || !notice.text) {
+      noticeEl.hidden = true;
+      return;
+    }
+    const isError = notice.kind === 'error';
+    noticeEl.hidden = false;
+    noticeEl.className = 'notice' + (isError ? ' error' : '');
+    noticeIco.innerHTML = isError ? ICON_ERR : ICON_OK;
+    noticeText.textContent = notice.text;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => {
+      noticeEl.hidden = true;
+    }, isError ? 8000 : 4500);
+  }
+
+  function clearPendingRemove() {
+    if (pendingRemove !== null) {
+      pendingRemove = null;
+      clearTimeout(pendingTimer);
+      renderList();
+    }
+  }
+
+  function makeSwitch(plugin) {
+    const hasError = !!plugin.error;
+    const wrap = el('label', 'switch' + (hasError ? ' disabled' : ''));
+    wrap.title = hasError ? 'Плагин не загрузился — включение недоступно' : (plugin.enabled ? 'Выключить плагин' : 'Включить плагин');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = !!plugin.enabled;
+    input.disabled = hasError;
+    input.setAttribute('aria-label', (plugin.enabled ? 'Выключить плагин ' : 'Включить плагин ') + plugin.name);
+    input.addEventListener('change', () => {
+      input.disabled = true;
+      send({ cmd: 'set_plugin_enabled', id: plugin.id, enabled: input.checked });
+    });
+    const slider = el('span', 'slider');
+    wrap.append(input, slider);
+    return wrap;
+  }
+
+  function makeCard(plugin, index) {
+    const hasError = !!plugin.error;
+    const card = el('article', 'card' + (hasError ? ' has-error' : ''));
+    card.dataset.id = plugin.id;
+    card.style.setProperty('--delay', Math.min(index, 10) * 26 + 'ms');
+
+    const icon = el('div', 'card-icon' + (hasError ? ' error' : ''));
+    if (hasError) {
+      icon.innerHTML = ICON_WARN;
+      icon.style.removeProperty('--icon-bg');
+    } else {
+      icon.textContent = initialFor(plugin);
+      icon.style.setProperty('--icon-bg', colorFor(plugin.id || plugin.name || '?'));
+    }
+
+    const main = el('div', 'card-main');
+    const head = el('div', 'card-head');
+    head.appendChild(el('h2', '', plugin.name || plugin.id || 'Без названия'));
+    if (plugin.version && plugin.version !== '—') {
+      head.appendChild(el('span', 'ver', 'v' + plugin.version));
+    }
+    const status = el('span', 'status ' + (hasError ? 'error' : (plugin.enabled ? 'on' : 'off')),
+      hasError ? 'Ошибка' : (plugin.enabled ? 'Включён' : 'Выключен'));
+    head.appendChild(status);
+    main.appendChild(head);
+
+    const desc = el('p', 'desc' + (plugin.description ? '' : ' empty-desc'),
+      plugin.description || 'Описание не указано');
+    main.appendChild(desc);
+
+    if (plugin.id) {
+      main.appendChild(el('code', 'plugin-id', 'id: ' + plugin.id));
+    }
+
+    if (hasError) {
+      const err = el('div', 'card-error');
+      err.innerHTML = ICON_WARN;
+      err.appendChild(el('span', '', plugin.error));
+      main.appendChild(err);
+    }
+
+    const actions = el('div', 'card-actions');
+    actions.appendChild(makeSwitch(plugin));
+
+    const removeBtn = el('button', 'remove-btn' + (pendingRemove === plugin.id ? ' confirm' : ''),
+      pendingRemove === plugin.id ? 'Точно удалить?' : 'Удалить');
+    removeBtn.type = 'button';
+    removeBtn.title = 'Удалить плагин с диска';
+    removeBtn.addEventListener('click', () => {
+      if (pendingRemove === plugin.id) {
+        pendingRemove = null;
+        clearTimeout(pendingTimer);
+        removeBtn.disabled = true;
+        send({ cmd: 'remove_plugin', id: plugin.id });
+      } else {
+        pendingRemove = plugin.id;
+        clearTimeout(pendingTimer);
+        pendingTimer = setTimeout(() => {
+          pendingRemove = null;
+          renderList();
+        }, 3500);
+        renderList();
+      }
+    });
+    actions.appendChild(removeBtn);
+
+    card.append(icon, main, actions);
+    return card;
+  }
+
+  function renderList() {
+    const plugins = Array.isArray(state.plugins) ? state.plugins : [];
+    listEl.innerHTML = '';
+    const isEmpty = plugins.length === 0;
+    emptyEl.hidden = !isEmpty;
+    listEl.hidden = isEmpty;
+    if (pendingRemove !== null && !plugins.some((p) => p.id === pendingRemove)) {
+      pendingRemove = null;
+    }
+    plugins.forEach((plugin, index) => {
+      listEl.appendChild(makeCard(plugin, index));
+    });
+  }
+
+  function render(next) {
+    if (!next || next.type !== 'plugins') {
+      return;
+    }
+    state = next;
+    const plugins = Array.isArray(state.plugins) ? state.plugins : [];
+    const enabled = plugins.filter((p) => p.enabled && !p.error).length;
+    if (plugins.length === 0) {
+      summaryEl.textContent = 'Расширения для страниц: скрипты и стили';
+    } else {
+      summaryEl.textContent = 'Установлено: ' + plugins.length + ' · включено: ' + enabled;
+    }
+    dirEl.textContent = state.dir || '—';
+    dirEl.parentElement.title = state.dir || 'Папка плагинов';
+    if (state.notice && state.notice.nonce !== lastNoticeNonce) {
+      lastNoticeNonce = state.notice.nonce;
+      showNotice(state.notice);
+    }
+    renderList();
+  }
+
+  // ----- действия -----
+
+  const bind = (id, cmd) => {
+    const node = $(id);
+    if (node) {
+      node.addEventListener('click', () => send({ cmd }));
+    }
+  };
+
+  bind('install-zip', 'install_plugin_zip');
+  bind('empty-install-zip', 'install_plugin_zip');
+  bind('install-folder', 'install_plugin_folder');
+  bind('open-dir', 'open_plugins_dir');
+  bind('empty-open-dir', 'open_plugins_dir');
+  bind('close', 'close_plugins');
+  bind('reload', 'reload_plugins');
+  bind('sample', 'create_sample_plugin');
+  bind('empty-sample', 'create_sample_plugin');
+
+  // Горячие клавиши браузера работают и при открытом менеджере плагинов:
+  // большинство команд само закрывает оверлей и переключает фокус на страницу.
+  window.addEventListener('keydown', (e) => {
+    const key = e.key;
+
+    if (key === 'Escape') {
+      e.preventDefault();
+      send({ cmd: 'close_plugins' });
+      return;
+    }
+    if (key === 'F11') {
+      e.preventDefault();
+      send({ cmd: 'toggle_fullscreen' });
+      return;
+    }
+    if (key === 'F5') {
+      e.preventDefault();
+      send({ cmd: 'reload' });
+      return;
+    }
+    if (key === 'F12') {
+      e.preventDefault();
+      send({ cmd: 'devtools' });
+      return;
+    }
+
+    if (e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (e.shiftKey) {
+        if (key === 'Tab') {
+          e.preventDefault();
+          send({ cmd: 'prev_tab' });
+        }
+        return;
+      }
+      const lower = key.toLowerCase();
+      if (lower === 't') {
+        e.preventDefault();
+        send({ cmd: 'new_tab' });
+      } else if (lower === 'w') {
+        e.preventDefault();
+        send({ cmd: 'close_tab' });
+      } else if (lower === 'l') {
+        e.preventDefault();
+        send({ cmd: 'focus_address' });
+      } else if (lower === 'r') {
+        e.preventDefault();
+        send({ cmd: 'reload' });
+      } else if (key === 'Tab') {
+        e.preventDefault();
+        send({ cmd: 'next_tab' });
+      } else if (key >= '1' && key <= '8') {
+        e.preventDefault();
+        send({ cmd: 'select_tab', index: Number(key) - 1 });
+      } else if (key === '9') {
+        e.preventDefault();
+        send({ cmd: 'select_last' });
+      }
+      return;
+    }
+
+    if (e.altKey && !e.ctrlKey && !e.metaKey) {
+      if (key === 'ArrowLeft') {
+        e.preventDefault();
+        send({ cmd: 'back' });
+      } else if (key === 'ArrowRight') {
+        e.preventDefault();
+        send({ cmd: 'forward' });
+      }
+    }
+  });
+
+  window.__rustBrowserPluginsState = (next) => render(next);
+  send({ cmd: 'plugins_ready' });
+})();
+</script>
+</body>
+</html>
